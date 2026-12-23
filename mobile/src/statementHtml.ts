@@ -1,0 +1,30 @@
+import type { StatementSection } from "./statement";
+
+const safe = (text: string) =>
+  text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The statement as a printable page. Everything the user typed is escaped. */
+export const statementHtml = (title: string, sections: StatementSection[], footer: string) => `<!doctype html>
+<html><head><meta charset="utf-8"><title>${safe(title)}</title><style>
+@page { size: A4; margin: 18mm; }
+body { margin: 0; font: 12px/1.5 Inter, Roboto, "Noto Sans Devanagari", sans-serif; color: #0e0e10; }
+h1 { margin: 0 0 20px; font-size: 22px; font-weight: 600; }
+section { margin-bottom: 18px; break-inside: avoid-page; }
+h2 { margin: 0 0 6px; padding-bottom: 5px; border-bottom: 1px solid #0e0e10; font-size: 13px; font-weight: 600; }
+table { width: 100%; border-collapse: collapse; }
+tr { break-inside: avoid; }
+td { padding: 2.5px 0; vertical-align: top; color: #4c4c52; }
+td + td { padding-left: 16px; text-align: right; color: #0e0e10; font-variant-numeric: tabular-nums; }
+.strong td { padding-top: 7px; font-size: 15px; font-weight: 600; color: #0e0e10; }
+footer { margin-top: 24px; font-size: 10px; color: #626268; }
+</style></head><body><h1>${safe(title)}</h1>${sections
+  .map(
+    (section) =>
+      `<section><h2>${safe(section.title)}</h2><table>${section.rows
+        .map(
+          (row) =>
+            `<tr${row.strong ? ' class="strong"' : ""}><td>${safe(row.label)}</td><td>${safe(row.value)}</td></tr>`
+        )
+        .join("")}</table></section>`
+  )
+  .join("")}<footer>${safe(footer)}</footer></body></html>`;

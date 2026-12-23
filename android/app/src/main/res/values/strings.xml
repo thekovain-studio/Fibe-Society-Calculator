@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Fibe Loan Management</string>
+    <string name="title_activity_main">Fibe Loan Management</string>
+    <string name="package_name">com.kovastudios.fibe</string>
+    <string name="custom_url_scheme">com.kovastudios.fibe</string>
+</resources>

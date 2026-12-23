@@ -2,9 +2,9 @@
   "appId": "com.kovastudios.fibe",
   "appName": "Fibe Loan Management",
   "webDir": "dist",
-  "backgroundColor": "#070D1A",
+  "backgroundColor": "#ECECEE",
   "android": {
-    "backgroundColor": "#070D1A"
+    "backgroundColor": "#ECECEE"
   },
   "server": {
     "androidScheme": "https"

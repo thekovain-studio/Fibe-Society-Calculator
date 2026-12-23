@@ -166,10 +166,11 @@ export function computeLoanClosure(inputs: LoanInputs): CalculationResult {
     roundingMode
   );
   const constantEMI = round2(monthlyPrincipal + monthlyInterest);
+  // The small allowance keeps 21 paid instalments from dividing out as 20.999999.
   const paidCount = Math.max(
     0,
     Math.floor(
-      (loanAmt - outstandingPrincipal) / Math.max(1, monthlyPrincipal)
+      (loanAmt - outstandingPrincipal) / Math.max(1, monthlyPrincipal) + 1e-6
     )
   );
 

@@ -1,5 +1,21 @@
 import "./storage";
+import { t } from "./i18n";
 import type { CurrentMonthMode, RoundingMode } from "./loanEngine";
+
+/** The closing amount the desktop gives for a loan on `date`, and what it is made of. */
+export interface ServerClosing {
+  date: string;
+  /** Before RD and shares are used. */
+  amount: number;
+  /** Interest of the unpaid months. */
+  interestDue: number;
+  penaltyDue: number;
+  monthsLeft: number;
+  /** What the EMI really charges a month. */
+  monthlyInterest: number;
+  /** The EMI follows neither slot, so this phone cannot work the loan out by itself. */
+  noSlot?: boolean;
+}
 
 export interface LoanForm {
   memberName: string;
@@ -13,6 +29,8 @@ export interface LoanForm {
   roundingMode: RoundingMode;
   principalAdjustment: number;
   interestAdjustment: number;
+  /** Works the loan out as if no penalty was charged. */
+  noPenalty: boolean;
   rdBalance: number;
   /** RD held as security for the member's other loans. */
   rdLocked: number;
@@ -24,6 +42,8 @@ export interface LoanForm {
   currentMonthMode: CurrentMonthMode;
   /** Principal already paid towards an unpaid month, by month key. */
   paidOverrides: Record<string, number>;
+  /** Set when the loan was read from the society's server: when, and which figures. Removed from the phone at sign-out. */
+  fromServer?: { at: string; figures: Partial<LoanForm>; closing?: ServerClosing };
 }
 
 /** A loan on screen or in the list. `id` is null until it is saved to the list. */
@@ -38,11 +58,16 @@ export interface SavedLoan {
   form: LoanForm;
 }
 
-export const today = (): string => {
-  const d = new Date();
+/** What to call a loan in a list. */
+export const nameOf = (form: LoanForm) =>
+  form.memberName || (form.memberNo && `${t("Member")} ${form.memberNo}`) || form.loanNo || t("Loan without a name");
+
+/** The date on this phone's clock, as 2026-12-24. */
+export const asLocalDate = (d: Date): string => {
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
+export const today = (): string => asLocalDate(new Date());
 
 /** No loan yet, with the usual society rules already chosen. */
 export const emptyForm = (): LoanForm => ({
@@ -57,6 +82,7 @@ export const emptyForm = (): LoanForm => ({
   roundingMode: "NEAREST",
   principalAdjustment: 0,
   interestAdjustment: 0,
+  noPenalty: false,
   rdBalance: 0,
   rdLocked: 0,
   shareBalance: 0,
@@ -68,6 +94,8 @@ export const emptyForm = (): LoanForm => ({
 
 const isAmount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
 const isText = (v: unknown): v is string => typeof v === "string";
+const isClosing = (x: ServerClosing) =>
+  !!x && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && [x.amount, x.interestDue, x.penaltyDue, x.monthsLeft, x.monthlyInterest].every(isAmount);
 
 /** Reads a stored loan. Fields added since it was stored get their usual value. */
 const readForm = (v: unknown): LoanForm | null => {
@@ -86,6 +114,7 @@ const readForm = (v: unknown): LoanForm | null => {
       f.rdLocked,
       f.shareBalance,
     ].every(isAmount) &&
+    typeof f.noPenalty === "boolean" &&
     (f.slot === 1 || f.slot === 2) &&
     ["NEAREST", "FLOOR", "CEIL"].includes(f.roundingMode) &&
     ["AUTO", "TIER_0", "TIER_1", "EXCLUDE"].includes(f.currentMonthMode) &&
@@ -94,13 +123,16 @@ const readForm = (v: unknown): LoanForm | null => {
     f.unpaidMonths.every((m) => /^\d{4}-\d{2}$/.test(String(m))) &&
     !!f.paidOverrides &&
     typeof f.paidOverrides === "object" &&
-    Object.values(f.paidOverrides).every(isAmount);
+    Object.values(f.paidOverrides).every(isAmount) &&
+    (f.fromServer === undefined || (isText(f.fromServer?.at) && !!f.fromServer.figures && typeof f.fromServer.figures === "object" && (f.fromServer.closing === undefined || isClosing(f.fromServer.closing))));
+  // Loans kept by an older copy of the app do not know every figure yet.
+  if (ok && f.fromServer) f.fromServer = { ...f.fromServer, figures: { noPenalty: false, ...f.fromServer.figures } };
   return ok ? f : null;
 };
 
-/** A closing date that meant "today" moves on with the calendar; a chosen date stays. */
+/** A closing date that meant "today" moves on with the calendar; a chosen date stays, and so does the date of the server's amount. */
 export const freshen = (form: LoanForm, savedOn: string): LoanForm =>
-  form.asOfDate === savedOn ? { ...form, asOfDate: today() } : form;
+  form.asOfDate === savedOn && !form.fromServer?.closing ? { ...form, asOfDate: today() } : form;
 
 const DRAFT = "fibe-loan";
 const LIST = "fibe-loans";
@@ -132,7 +164,10 @@ export const writeDraft = (doc: LoanDoc | null) =>
   write(DRAFT, doc && { ...doc, savedOn: today() });
 
 export const readSavedLoans = (): SavedLoan[] => {
-  const list = read(LIST);
+  return readLoans(read(LIST));
+};
+/** The loans that can be used out of anything that should be a list of them. */
+const readLoans = (list: unknown): SavedLoan[] => {
   if (!Array.isArray(list)) return [];
   return list.flatMap((v): SavedLoan[] => {
     const form = readForm(v?.form);
@@ -140,6 +175,43 @@ export const readSavedLoans = (): SavedLoan[] => {
   });
 };
 export const writeSavedLoans = (list: SavedLoan[]) => write(LIST, list.length ? list : null);
+
+const BACKUP = "society-loan-backup";
+export const backupFileName = () => `Society-loans-${today()}.json`;
+export const backupText = (list: SavedLoan[]) =>
+  JSON.stringify({ kind: BACKUP, version: 1, savedOn: today(), loans: list });
+/** The loans in a backup file, or null when the file is something else or damaged. */
+export const readBackup = (text: string): SavedLoan[] | null => {
+  try {
+    const v = JSON.parse(text.replace(/^\uFEFF/, ""));
+    if (v?.kind !== BACKUP || v.version !== 1 || !Array.isArray(v.loans)) return null;
+    const loans = readLoans(v.loans);
+    // All or nothing: a loan is never left out without saying so.
+    return loans.length === v.loans.length ? loans : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The figures that no longer match what the server sent. */
+export const changedByHand = ({ fromServer, ...form }: LoanForm): Array<keyof LoanForm> =>
+  fromServer
+    ? (Object.keys(fromServer.figures) as Array<keyof typeof form>).filter(
+        (k) => JSON.stringify(form[k]) !== JSON.stringify(fromServer.figures[k])
+      )
+    : [];
+
+/** What can change without changing the closing amount the server gave. */
+const BESIDE: Array<keyof LoanForm> = ["memberName", "memberNo", "loanNo", "rdBalance", "rdLocked", "shareBalance", "principalAdjustment", "interestAdjustment", "noPenalty"];
+/** The server's closing amount, as long as the loan on screen is still the one it was given for. */
+export const serverClosing = (form: LoanForm): ServerClosing | null =>
+  form.fromServer?.closing && changedByHand(form).every((k) => BESIDE.includes(k)) ? form.fromServer.closing : null;
+
+/** Removes the loans that were read from the server. Loans typed by hand stay. */
+export const eraseServerLoans = () => {
+  if (readDraft()?.form.fromServer) write(DRAFT, null);
+  writeSavedLoans(readSavedLoans().filter((x) => !x.form.fromServer));
+};
 
 /** Removes every loan from this phone. */
 export const eraseLoans = () => {

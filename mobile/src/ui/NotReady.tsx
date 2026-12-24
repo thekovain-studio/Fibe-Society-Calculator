@@ -10,7 +10,7 @@ export const NotReady = ({ loan, onEdit }: { loan: Loan; onEdit: () => void }) =
   const wrong = problems.length > 0;
   return (
     <>
-      <Problems items={problems} />
+      <Problems items={problems.map((x) => t(x))} />
       <Card style={{ alignItems: "center", gap: 4, paddingVertical: 24 }}>
         <T size={18} weight={600} center role="heading">
           {t(wrong ? "Correct the loan first" : blank ? "No loan entered yet" : "Almost there")}

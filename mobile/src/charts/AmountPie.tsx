@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import Svg, { Line } from "react-native-svg";
 import { shareMarks, splitAmount, type Part } from "../explain";
 import { t } from "../i18n";
 import { money, type CalculationResult } from "../loanEngine";
+import { Touch } from "../ui/controls";
+import { Enter } from "../ui/motion";
 import { Money, T } from "../ui/Text";
 import { useColors } from "../ui/theme";
 import { PART_COLOR, PART_LABEL, Swatch } from "./parts";
@@ -37,11 +39,13 @@ export const AmountPie = ({ calc }: { calc: CalculationResult }) => {
 
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: 16 }}>
-      <Pressable
+      <Touch
+        kind="tick"
         accessible={false}
         onPress={(e) => pickAt(e.nativeEvent.locationX, e.nativeEvent.locationY)}
         style={{ width: SIZE, height: SIZE }}
       >
+        <Enter kind="turn">
         <Svg width={SIZE} height={SIZE} pointerEvents="none" aria-hidden>
           {owners.map((part, i) => {
             const a = ((i + 0.5) / MARKS) * Math.PI * 2;
@@ -60,6 +64,7 @@ export const AmountPie = ({ calc }: { calc: CalculationResult }) => {
             );
           })}
         </Svg>
+        </Enter>
         <View
           pointerEvents="none"
           style={{ position: "absolute", inset: 30, alignItems: "center", justifyContent: "center" }}
@@ -71,11 +76,12 @@ export const AmountPie = ({ calc }: { calc: CalculationResult }) => {
             {t(PART_LABEL[chosen.part])}
           </T>
         </View>
-      </Pressable>
+      </Touch>
 
       <View style={{ flexGrow: 1, flexBasis: 130 }}>
         {parts.map(({ part, value }) => (
-          <Pressable
+          <Touch
+            kind="tick"
             key={part}
             role="button"
             aria-label={t("{name}: {amount}, {share}", {
@@ -100,7 +106,7 @@ export const AmountPie = ({ calc }: { calc: CalculationResult }) => {
               </T>
             </View>
             <Money value={value} size={15} weight={600} />
-          </Pressable>
+          </Touch>
         ))}
       </View>
     </View>

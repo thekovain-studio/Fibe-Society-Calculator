@@ -4,6 +4,7 @@ import type { Actions } from "../LoanApp";
 import { Button, Card, Line, Section } from "../ui/controls";
 import { NotReady } from "../ui/NotReady";
 import { Money, T } from "../ui/Text";
+import { Spot } from "../ui/Tour";
 import type { Loan } from "../useLoan";
 
 const Less = ({ value }: { value: number }) => (
@@ -16,9 +17,11 @@ const Total = ({ value }: { value: number }) => <Money testID="total" value={val
 export const StatementScreen = ({ loan, actions }: { loan: Loan; actions: Actions }) => {
   if (!loan.ready) return <NotReady loan={loan} onEdit={() => actions.go("loan")} />;
   const { form, calc, adjustment, hasBalances } = loan;
+  const own = loan.source !== "server";
 
   return (
     <>
+      <Spot id="statement">
       <Section title={t("Final amount")} note={t("Closing on {date}", { date: longDate(form.asOfDate) })}>
         <Card style={{ paddingVertical: 8 }}>
           <Line label={t("Principal still owed")} value={<Money value={calc.grossClosurePrincipal} />} />
@@ -27,6 +30,7 @@ export const StatementScreen = ({ loan, actions }: { loan: Loan; actions: Action
             note={calc.totalPenalty > 0 ? t("Includes the penalty") : undefined}
             value={<Money value={calc.grossInterestPayable} />}
           />
+          {loan.penaltyRemoved > 0 && <Line label={t("Penalty not charged")} value={<Money value={loan.penaltyRemoved} />} />}
           {calc.totalDeductions > 0 && (
             <>
               <Line label={t("Taken off the principal")} value={<Less value={form.principalAdjustment} />} />
@@ -58,6 +62,7 @@ export const StatementScreen = ({ loan, actions }: { loan: Loan; actions: Action
           />
         </View>
       </Section>
+      </Spot>
 
       <Section title={t("Instalments")}>
         <Card style={{ paddingVertical: 8 }}>
@@ -71,22 +76,28 @@ export const StatementScreen = ({ loan, actions }: { loan: Loan; actions: Action
 
       <Section title={t("How the interest adds up")}>
         <Card style={{ paddingVertical: 8 }}>
-          <Line
-            label={t("Interest over the whole loan")}
-            note={t("On the reducing balance")}
-            value={<Money value={calc.totalRBInterest} />}
-          />
-          <Line
-            label={t("Added for the payout slot")}
-            note={calc.delayMonths === 1 ? t("1 month") : t("{n} months", { n: calc.delayMonths })}
-            value={<Money value={calc.delayInterest} />}
-          />
+          {own && (
+            <>
+              <Line
+                label={t("Interest over the whole loan")}
+                note={t("On the reducing balance")}
+                value={<Money value={calc.totalRBInterest} />}
+              />
+              <Line
+                label={t("Added for the payout slot")}
+                note={calc.delayMonths === 1 ? t("1 month") : t("{n} months", { n: calc.delayMonths })}
+                value={<Money value={calc.delayInterest} />}
+              />
+            </>
+          )}
           <Line label={t("Interest in each EMI")} value={<Money value={calc.monthlyInterest} />} />
-          <Line
-            label={t("Average interest from here")}
-            note={t("Per month, on the balance left")}
-            value={<Money value={calc.avgRbInterest} />}
-          />
+          {own && (
+            <Line
+              label={t("Average interest from here")}
+              note={t("Per month, on the balance left")}
+              value={<Money value={calc.avgRbInterest} />}
+            />
+          )}
           <Line
             label={t("Interest for closing early")}
             note={t("Average-principal (AP) interest")}

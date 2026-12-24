@@ -2,11 +2,13 @@ import * as fc from "fast-check";
 import * as oldClosing from "../../src/closing";
 import * as oldEngine from "../../src/loanEngine";
 import { closeLater, evaluate } from "../src/closing";
-import { amountSteps, realInterest, shareMarks, splitAmount } from "../src/explain";
+import { amountSteps, balanceUse, overview, realInterest, shareMarks, splitAmount } from "../src/explain";
 import { HINDI } from "../src/hindi";
 import { longDate } from "../src/i18n";
 import { money, monthIndex, monthKeyFromIndex, round2, type CurrentMonthMode, type RoundingMode } from "../src/loanEngine";
-import { emptyForm, type LoanForm } from "../src/loanForm";
+import { privacyPolicy } from "../src/policy";
+import { backupText, emptyForm, readBackup, type LoanForm } from "../src/loanForm";
+import { dotBands, glow } from "../src/ui/Dots";
 import { statementFileName, statementSections } from "../src/statement";
 import { statementHtml } from "../src/statementHtml";
 import { spreadMonths } from "../src/charts/LoanCharts";
@@ -59,11 +61,25 @@ describe("same answers as the current app", () => {
   it("for 5,000 different loans, to the paisa", () => {
     fc.assert(
       fc.property(anyLoan, (form) => {
-        const now = evaluate(form);
+        const { source, penaltyRemoved, ...now } = evaluate(form);
+        expect([source, penaltyRemoved]).toEqual(["phone", 0]);
         const before = oldClosing.evaluate(form);
         if (JSON.stringify(now) !== JSON.stringify(before)) expect(now).toEqual(before);
       }),
       { numRuns: 5000 }
+    );
+  });
+  it("without the penalty: never more, everything else unchanged, and the parts still add up", () => {
+    fc.assert(
+      fc.property(anyLoan, (form) => {
+        const [with_, without] = [evaluate(form), evaluate({ ...form, noPenalty: true })];
+        const sum = splitAmount(without.calc).reduce((n, x) => n + x.value, 0);
+        const drop = with_.calc.finalClosureAmount - without.calc.finalClosureAmount;
+        expect(without.penaltyRemoved).toBe(with_.calc.totalPenalty);
+        // Rounding to the rupee, twice, can move it by less than two rupees.
+        return drop >= 0 && drop < with_.calc.totalPenalty + 2 && without.calc.nrInterest === with_.calc.nrInterest && Math.abs(sum - without.calc.finalClosureAmount) < 0.005;
+      }),
+      { numRuns: 2000 }
     );
   });
   it("when closing later", () => {
@@ -161,7 +177,52 @@ describe("statement", () => {
   });
 });
 
+it("the privacy policy says the same in both languages", () => {
+  const who = { app: "App", publisher: "Maker", email: "a@b.test" };
+  const [en, hi] = [privacyPolicy("en", who), privacyPolicy("hi", who)];
+  expect(hi.sections.map((x) => x.body.length)).toEqual(en.sections.map((x) => x.body.length));
+  for (const policy of [en, hi]) expect(JSON.stringify(policy)).toContain("a@b.test");
+});
+
 it("Hindi keeps the blanks to fill in", () => {
   const blanks = (x: string) => (x.match(/\{\w+\}/g) ?? []).sort();
   for (const [english, hindi] of Object.entries(HINDI)) expect([english, blanks(hindi)]).toEqual([english, blanks(english)]);
+});
+
+it("the parts of RD and shares always add up to the balance", () => {
+  const amount = fc.integer({ min: 0, max: 30_000_000 }).map((x) => x / 100);
+  fc.assert(
+    fc.property(amount, amount, amount, (rdBalance, rdLocked, shareBalance) => {
+      const form = loan({ rdBalance, rdLocked, shareBalance });
+      for (const { total, parts } of balanceUse(form, evaluate(form).adjustment)) {
+        expect(parts.every((x) => x.value > 0)).toBe(true);
+        expect(round2(parts.reduce((a, x) => a + x.value, 0))).toBe(total);
+      }
+    }),
+    { numRuns: 1000 }
+  );
+});
+
+it("the overview adds up exactly and a backup gives back the same loans", () => {
+  const list = [225000, 30000, 111111].map((outstandingPrincipal, i) => ({
+    id: String(i),
+    savedOn: "2026-11-13",
+    form: loan({ outstandingPrincipal, memberName: "आशा " + i, unpaidMonths: i ? [] : ["2026-10"] }),
+  }));
+  const { total, parts, loans } = overview(list);
+  expect(round2(parts.reduce((a, x) => a + x.value, 0))).toBe(total);
+  expect(round2(loans.reduce((a, x) => a + x.amount, 0))).toBe(total);
+  expect(loans.map((x) => x.id)).toEqual(["0", "2", "1"]);
+  expect(readBackup(backupText(list))).toEqual(list);
+});
+
+it("the dots cover the whole screen and the wave goes down and comes back", () => {
+  const bands = dotBands(390, 844);
+  expect(bands[0].top).toBe(0);
+  expect(Math.max(...bands.map((b) => b.top + b.height))).toBeGreaterThan(830);
+  const brightest = (step: number) => {
+    const lit = bands.map((_, i) => glow(i, bands.length)[step]);
+    return lit.indexOf(Math.max(...lit));
+  };
+  expect([0, 24, 48].map(brightest)).toEqual([0, bands.length - 1, 0]);
 });

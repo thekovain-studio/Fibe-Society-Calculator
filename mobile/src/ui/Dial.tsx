@@ -3,6 +3,7 @@ import { PanResponder, View } from "react-native";
 import Svg, { Circle, G, Line, Text as SvgText } from "react-native-svg";
 import { monthYear, t } from "../i18n";
 import { monthIndex } from "../loanEngine";
+import { feel } from "./feel";
 import { FONT, T } from "./Text";
 import { NO_SELECT, useColors } from "./theme";
 
@@ -28,7 +29,9 @@ export const Dial = ({ value, onChange }: { value: string; onChange: (value: str
 
   const setDay = (d: number) => {
     const next = Math.min(days, Math.max(1, d));
-    if (next !== day) onChange(`${value.slice(0, 8)}${String(next).padStart(2, "0")}`);
+    if (next === day) return;
+    feel("tick");
+    onChange(`${value.slice(0, 8)}${String(next).padStart(2, "0")}`);
   };
 
   // The finger is followed from where the handle was when it was picked up.
@@ -36,6 +39,7 @@ export const Dial = ({ value, onChange }: { value: string; onChange: (value: str
   const latest = useRef({ grab: () => {}, drag: (_dx: number, _dy: number) => {} });
   latest.current = {
     grab: () => {
+      feel("tap");
       start.current = [hx - C, hy - C];
     },
     drag: (dx, dy) => {

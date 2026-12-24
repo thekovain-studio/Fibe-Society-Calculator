@@ -1,4 +1,5 @@
 import { View } from "react-native";
+import { Enter } from "../ui/motion";
 import { T } from "../ui/Text";
 import { NO_SELECT, useColors, type Colors } from "../ui/theme";
 import { useScrub } from "./useScrub";
@@ -41,8 +42,13 @@ export const TickBars = ({
         {...scrub.props}
         aria-label={label}
         aria-valuetext={valueText}
-        style={{ height, flexDirection: "row", alignItems: "flex-end", cursor: "pointer", ...NO_SELECT }}
+        style={{ height, cursor: "pointer", ...NO_SELECT }}
       >
+        <Enter
+          kind="up"
+          height={height}
+          style={{ position: "absolute", inset: 0, flexDirection: "row", alignItems: "flex-end" }}
+        >
         {bars.map((bar, i) => {
           const chosen = i === scrub.at;
           return (
@@ -81,6 +87,7 @@ export const TickBars = ({
             </View>
           );
         })}
+        </Enter>
         {level !== undefined && (
           <View
             pointerEvents="none"

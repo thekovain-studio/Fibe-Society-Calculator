@@ -9,32 +9,40 @@ import * as SystemUI from "expo-system-ui";
 import { useEffect, useRef, useState } from "react";
 import { AppState, View } from "react-native";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
-import Svg, { Circle, Defs, Mask, Pattern, RadialGradient, Rect, Stop } from "react-native-svg";
+import { eraseTyped } from "./calc/kit";
+import { askFinger, canUseFinger, fingerOn, turnFingerOff } from "./finger";
 import { t } from "./i18n";
 import LoanApp from "./LoanApp";
 import { eraseLoans } from "./loanForm";
-import { checkPin, hasPin, removePin } from "./lock";
+import { checkPin, mustUnlock, noteOpened, removePin } from "./lock";
+import { forgetServer, forgetSession, hadSession, readServer } from "./server/session";
+import { eraseFromServer } from "./server/useServer";
+import { clearShared } from "./share";
 import { pinProblem } from "./screens/SettingsScreen";
 import { Button, Card, TextButton } from "./ui/controls";
+import { Dots } from "./ui/Dots";
+import { Opening } from "./ui/Opening";
 import { PinPad } from "./ui/PinPad";
 import { T } from "./ui/Text";
-import { COLORS, saveTheme, savedTheme, ThemeContext, useColors, type ThemeName } from "./ui/theme";
+import { COLORS, saveTheme, savedTheme, ThemeContext, type ThemeName } from "./ui/theme";
 
-/** Time in the background after which the PIN is asked for again. */
-const LOCK_AFTER = 60_000;
+const lockMinutes = () => readServer()?.lockMinutes;
 
 export default function App() {
   const [ready, fontError] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
   const [theme, setTheme] = useState<ThemeName>(savedTheme);
-  const [locked, setLocked] = useState(hasPin);
+  const [locked, setLocked] = useState(() => mustUnlock(lockMinutes()));
+  const [opening, setOpening] = useState(true);
   const c = COLORS[theme];
+
+  useEffect(clearShared, []);
 
   const leftAt = useRef(0);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
       if (state === "background") leftAt.current = Date.now();
       else if (state === "active") {
-        if (leftAt.current && Date.now() - leftAt.current > LOCK_AFTER && hasPin()) setLocked(true);
+        if (leftAt.current && mustUnlock(lockMinutes(), Date.now() - leftAt.current)) setLocked(true);
         leftAt.current = 0;
       }
     });
@@ -45,17 +53,23 @@ export default function App() {
   }, [c.page]);
 
   // With no font the phone's own is used rather than nothing at all.
-  if (!ready && !fontError) return <View style={{ flex: 1, backgroundColor: c.page }} />;
+  const drawn = ready || !!fontError;
 
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <ThemeContext.Provider value={c}>
-        <StatusBar style={theme === "dark" ? "light" : "dark"} />
+        <StatusBar style={theme === "dark" && !opening ? "light" : "dark"} />
         <View style={{ flex: 1, backgroundColor: c.page }}>
           <View style={{ flex: 1, width: "100%", maxWidth: 480, alignSelf: "center" }}>
             <Dots />
-            {locked ? (
-              <LockScreen onOpen={() => setLocked(false)} />
+            {!drawn ? null : locked ? (
+              <LockScreen
+                ask={!opening}
+                onOpen={() => {
+                  noteOpened();
+                  setLocked(false);
+                }}
+              />
             ) : (
               <LoanApp
                 theme={theme}
@@ -66,36 +80,38 @@ export default function App() {
               />
             )}
           </View>
+          {opening && <Opening ready={drawn} onDone={() => setOpening(false)} />}
         </View>
       </ThemeContext.Provider>
     </SafeAreaProvider>
   );
 }
 
-/** A faint field of dots behind the main number, fading out downwards. */
-const Dots = () => {
-  const c = useColors();
-  return (
-    <Svg style={{ position: "absolute", top: 0, left: 0, right: 0 }} width="100%" height={320} pointerEvents="none" aria-hidden>
-      <Defs>
-        <Pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse">
-          <Circle cx="4" cy="4" r="1.1" fill={c.dot} />
-        </Pattern>
-        <RadialGradient id="away" cx="85%" cy="10%" r="85%">
-          <Stop offset="0" stopColor="#fff" stopOpacity="1" />
-          <Stop offset="1" stopColor="#fff" stopOpacity="0" />
-        </RadialGradient>
-        <Mask id="soft">
-          <Rect width="100%" height="100%" fill="url(#away)" />
-        </Mask>
-      </Defs>
-      <Rect width="100%" height="100%" fill="url(#dots)" mask="url(#soft)" />
-    </Svg>
-  );
-};
-
-const LockScreen = ({ onOpen }: { onOpen: () => void }) => {
+/** `ask`: the fingerprint is asked for by itself, once the opening is over. */
+const LockScreen = ({ ask, onOpen }: { ask: boolean; onOpen: () => void }) => {
   const [forgot, setForgot] = useState(false);
+  const [finger, setFinger] = useState(fingerOn);
+  const [changed, setChanged] = useState(false);
+
+  const touch = async () => {
+    const result = canUseFinger() ? await askFinger(t("Open the app with your fingerprint")) : "changed";
+    if (result === "yes") return onOpen();
+    if (result === "no") return;
+    // Someone else's finger may have been added. Only the password can say who this is.
+    await turnFingerOff();
+    if (hadSession()) {
+      await forgetSession();
+      eraseFromServer();
+    }
+    setFinger(false);
+    setChanged(true);
+  };
+  useEffect(() => {
+    if (finger && ask) touch();
+    // Once, when the lock appears. After that the button asks again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask]);
+
   return (
     <View style={{ flex: 1, justifyContent: "center", gap: 16, padding: 16 }}>
       {forgot ? (
@@ -116,6 +132,10 @@ const LockScreen = ({ onOpen }: { onOpen: () => void }) => {
               onPress={async () => {
                 // Loans go first, so a failure can never leave them open without a PIN.
                 eraseLoans();
+                eraseTyped();
+                await forgetServer();
+                await turnFingerOff();
+                clearShared();
                 await removePin();
                 onOpen();
               }}
@@ -132,6 +152,16 @@ const LockScreen = ({ onOpen }: { onOpen: () => void }) => {
               onOpen();
             }}
           />
+          {changed && (
+            <T center color="muted" role="status">
+              {t("The fingerprints on this phone have changed. Enter your PIN. If you were signed in to the server, sign in again")}
+            </T>
+          )}
+          {finger && (
+            <View style={{ flexDirection: "row" }}>
+              <Button icon="finger" label={t("Use fingerprint")} onPress={touch} />
+            </View>
+          )}
           <View style={{ alignItems: "center" }}>
             <TextButton label={t("Forgot the PIN?")} onPress={() => setForgot(true)} />
           </View>

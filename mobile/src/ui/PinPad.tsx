@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { t } from "../i18n";
+import { feel } from "./feel";
 import { Icon } from "./Icon";
 import { Press } from "./controls";
 import { T } from "./Text";
@@ -40,6 +41,7 @@ export const PinPad = ({
     busy.current = false;
     setCount(0);
     setError(problem || "");
+    feel(problem ? "wrong" : "done");
   };
   const erase = () => {
     if (busy.current) return;

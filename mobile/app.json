@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Fibe Loan Management",
+    "name": "Society Desk",
     "slug": "fibe-loan-closure",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -8,37 +8,50 @@
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#ececee",
     "ios": {
-      "bundleIdentifier": "com.kovastudios.fibe",
+      "bundleIdentifier": "com.kovastudios.societydesk",
       "supportsTablet": true,
       "config": {
         "usesNonExemptEncryption": false
       }
     },
     "android": {
-      "package": "com.kovastudios.fibe",
+      "package": "com.kovastudios.societydesk",
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
-      }
+        "backgroundColor": "#0e0e10",
+        "monochromeImage": "./assets/monochrome-icon.png"
+      },
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "bundler": "metro"
     },
     "plugins": [
       "expo-sqlite",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Opens the app without typing the PIN"
+        }
+      ],
       "expo-font",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#ececee",
-          "image": "./assets/icon.png",
+          "backgroundColor": "#ffffff",
+          "image": "./assets/logo-mark.png",
           "imageWidth": 120
         }
       ],
       "expo-status-bar",
-      "expo-sharing"
+      "expo-sharing",
+      "./plugins/withShortPaths",
+      "./plugins/withServerCertificate"
     ]
   }
 }

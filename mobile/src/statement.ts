@@ -1,3 +1,4 @@
+import { APP_NAME } from "./about";
 import { MIN_KEPT, type Evaluation } from "./closing";
 import { longDate, monthYear, t } from "./i18n";
 import { money } from "./loanEngine";
@@ -11,12 +12,15 @@ export interface StatementRow {
 export interface StatementSection {
   title: string;
   rows: StatementRow[];
+  /** A table with these column names, instead of the rows. */
+  head?: string[];
+  table?: string[][];
 }
 
 /** The statement for sharing, in the language the app is showing. */
 export const statementSections = (
   form: LoanForm,
-  { calc, adjustment, hasBalances }: Evaluation
+  { calc, penaltyRemoved, adjustment, hasBalances, source }: Evaluation
 ): StatementSection[] => {
   const amount = (label: string, value: number, strong = false) => ({ label: t(label), value: money(value), strong });
   const member = [
@@ -42,11 +46,17 @@ export const statementSections = (
   if (calc.activeNRRows.length)
     sections.push({
       title: t("Unpaid months"),
+      // The server gives the penalty of all months together, not for each.
       rows: [
-        ...calc.activeNRRows.map((row) => ({
-          label: `${monthYear(row.monthIdx)} (${t("Penalty")} ${money(row.penaltyAmount)})`,
-          value: money(row.monthTotalPayable),
-        })),
+        ...calc.activeNRRows.map((row) =>
+          source === "server"
+            ? { label: `${monthYear(row.monthIdx)} (${t("Principal")})`, value: money(row.unpaidPrincipal) }
+            : {
+                label: `${monthYear(row.monthIdx)} (${t("Penalty")} ${money(row.penaltyAmount)})`,
+                value: money(row.monthTotalPayable),
+              }
+        ),
+        ...(source === "server" ? [amount("Interest", calc.nrInterest), amount("Penalty", calc.totalPenalty)] : []),
         amount("Total", calc.nrCombinedTotal),
       ],
     });
@@ -56,6 +66,7 @@ export const statementSections = (
     rows: [
       amount("Principal still owed", calc.grossClosurePrincipal),
       amount(calc.totalPenalty > 0 ? "Interest and penalty" : "Interest", calc.grossInterestPayable),
+      ...(penaltyRemoved > 0 ? [amount("Penalty not charged", penaltyRemoved)] : []),
       ...(taken > 0
         ? [
             amount("Principal after deductions", calc.netClosurePrincipal),
@@ -63,6 +74,7 @@ export const statementSections = (
           ]
         : []),
       amount("Amount to close", calc.finalClosureAmount, true),
+      ...(source === "phone" ? [] : [{ label: t("Closing amount from"), value: t("The society's server") }]),
     ],
   });
   if (hasBalances)
@@ -87,10 +99,10 @@ export const statementFileName = (form: LoanForm) =>
 /** The office wording, always in English. */
 export const statementText = (
   form: LoanForm,
-  { calc, adjustment, hasBalances }: Evaluation
+  { calc, penaltyRemoved, adjustment, hasBalances, source }: Evaluation
 ): string =>
   [
-    "FIBE LOAN MANAGEMENT",
+    APP_NAME.toUpperCase(),
     "LOAN AUTO-CLOSURE STATEMENT",
     ...(form.memberName ? [`Member Name: ${form.memberName}`] : []),
     ...(form.memberNo ? [`Member No: ${form.memberNo}`] : []),
@@ -108,14 +120,17 @@ export const statementText = (
     ...(calc.activeNRRows.length > 0
       ? calc.activeNRRows.map(
           (row) =>
-            `${row.label}: Unpaid ${money(row.unpaidPrincipal)} | Interest ${money(
-              row.normalInterest
-            )} | Penalty ${money(row.penaltyAmount)} | Total ${money(row.monthTotalPayable)}`
+            `${row.label}: Unpaid ${money(row.unpaidPrincipal)}${
+              source === "server"
+                ? ""
+                : ` | Interest ${money(row.normalInterest)} | Penalty ${money(row.penaltyAmount)} | Total ${money(row.monthTotalPayable)}`
+            }`
         )
       : ["No active NR installments"]),
     `NR Principal: ${money(calc.nrPrincipal)}`,
     `NR Normal Interest: ${money(calc.nrInterest)}`,
     `NR Penalty: ${money(calc.totalPenalty)}`,
+    ...(penaltyRemoved > 0 ? [`Penalty not charged: ${money(penaltyRemoved)}`] : []),
     `NR Combined Total: ${money(calc.nrCombinedTotal)}`,
     "",
     "SETTLEMENT",
@@ -127,6 +142,7 @@ export const statementText = (
     `Net Closure Interest: ${money(calc.netClosureInterest)}`,
     `FINAL CLOSURE AMOUNT: ${money(calc.finalClosureAmount)}`,
     `Interest Saved: ${money(calc.interestSaved)}`,
+    ...(source === "phone" ? [] : ["Closing amount from the society's server"]),
     ...(hasBalances
       ? [
           "",

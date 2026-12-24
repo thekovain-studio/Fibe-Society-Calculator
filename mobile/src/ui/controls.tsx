@@ -1,8 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  AccessibilityInfo,
   Animated,
-  Easing,
   Pressable,
   TextInput,
   View,
@@ -13,41 +11,56 @@ import {
 } from "react-native";
 import { t } from "../i18n";
 import { groupDigits } from "../loanEngine";
+import { feel, type Feel } from "./feel";
 import { Icon, type IconName } from "./Icon";
+import { NATIVE, useBead } from "./motion";
 import { FONT, T } from "./Text";
 import { useColors } from "./theme";
 
-/** True when the phone asks for less movement. */
-export const useStill = () => {
-  const [still, setStill] = useState(false);
-  useEffect(() => {
-    let live = true;
-    AccessibilityInfo.isReduceMotionEnabled().then((on) => live && setStill(on));
-    const listener = AccessibilityInfo.addEventListener("reduceMotionChanged", setStill);
-    return () => {
-      live = false;
-      listener.remove();
-    };
-  }, []);
-  return still;
-};
+/** The one way to react to a touch, so that every press can be felt. */
+const felt =
+  (kind: Feel, onPress: PressableProps["onPress"]): PressableProps["onPress"] =>
+  (e) => {
+    feel(kind);
+    onPress?.(e);
+  };
+export const Touch = ({ kind = "tap", onPress, ...rest }: PressableProps & { kind?: Feel }) => (
+  <Pressable {...rest} onPress={felt(kind, onPress)} />
+);
+const SoftPressable = Animated.createAnimatedComponent(Pressable);
 
 /** Anything that can be pressed gives a little under the finger. */
 export const Press = ({
   style,
+  kind = "tap",
+  onPress,
   ...rest
-}: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle> }) => (
-  <Pressable
-    role="button"
-    {...rest}
-    style={({ pressed }) => [style, pressed && { transform: [{ scale: 0.96 }] }]}
-  />
-);
+}: Omit<PressableProps, "style" | "onPressIn" | "onPressOut"> & { style?: StyleProp<ViewStyle>; kind?: Feel }) => {
+  const scale = useRef(new Animated.Value(1)).current;
+  const give = (toValue: number, speed: number) =>
+    Animated.spring(scale, { toValue, speed, bounciness: 0, useNativeDriver: NATIVE }).start();
+  return (
+    <SoftPressable
+      role="button"
+      {...rest}
+      onPress={felt(kind, onPress)}
+      onPressIn={() => give(0.95, 60)}
+      onPressOut={() => give(1, 18)}
+      style={[style, { transform: [{ scale }] }]}
+    />
+  );
+};
 
+/** Light frosted glass: the dots behind show through faintly, and the edge catches the light. */
 export const Card = ({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }) => {
   const c = useColors();
   return (
-    <View style={[{ padding: 14, borderRadius: 20, backgroundColor: c.card, boxShadow: c.lift }, style]}>
+    <View
+      style={[
+        { padding: 14, borderRadius: 20, borderWidth: 1, borderColor: c.rim, backgroundColor: c.glass, boxShadow: c.sheen },
+        style,
+      ]}
+    >
       {children}
     </View>
   );
@@ -221,7 +234,7 @@ const Input = ({ before, after, ...rest }: TextInputProps & { before?: ReactNode
       <TextInput
         autoComplete="off"
         autoCorrect={false}
-        returnKeyType="done"
+        returnKeyType={rest.multiline ? undefined : "done"}
         maxFontSizeMultiplier={1.6}
         placeholderTextColor={c.muted}
         cursorColor={c.ink}
@@ -229,6 +242,7 @@ const Input = ({ before, after, ...rest }: TextInputProps & { before?: ReactNode
         {...rest}
         onFocus={(e) => {
           setFocused(true);
+          feel("tick");
           rest.onFocus?.(e);
         }}
         onBlur={(e) => {
@@ -238,8 +252,10 @@ const Input = ({ before, after, ...rest }: TextInputProps & { before?: ReactNode
         style={{
           flex: 1,
           minWidth: 0,
-          minHeight: 40,
-          padding: 0,
+          minHeight: rest.multiline ? 120 : 40,
+          paddingHorizontal: 0,
+          paddingVertical: rest.multiline ? 10 : 0,
+          textAlignVertical: rest.multiline ? "top" : "center",
           fontFamily: FONT[600],
           fontSize: 16,
           color: c.ink,
@@ -263,6 +279,8 @@ export const NumberField = ({
   value,
   onChange,
   unit = "₹",
+  after = unit === "%" ? t("% a year") : undefined,
+  whole,
   max = 999_999_999,
   wide,
 }: {
@@ -271,6 +289,10 @@ export const NumberField = ({
   value: number;
   onChange: (value: number) => void;
   unit?: "₹" | "%";
+  /** What the number counts, shown behind it. It is then not in rupees. */
+  after?: string;
+  /** No decimals. */
+  whole?: boolean;
   max?: number;
   wide?: boolean;
 }) => {
@@ -278,10 +300,10 @@ export const NumberField = ({
   const [draft, setDraft] = useState<string | null>(null);
 
   const type = (raw: string) => {
-    const [whole, ...rest] = raw.replace(/[^\d.]/g, "").split(".");
-    const text = rest.length ? `${whole}.${rest.join("").slice(0, 2)}` : whole;
+    const [front, ...rest] = raw.replace(/[^\d.]/g, "").split(".");
+    const text = rest.length && !whole ? `${front}.${rest.join("").slice(0, 2)}` : front;
     const next = Number(text) || 0;
-    if (next > max) return;
+    if (next > max) return feel("wrong");
     setDraft(text);
     onChange(next);
   };
@@ -292,7 +314,7 @@ export const NumberField = ({
       <Input
         aria-label={label}
         accessibilityHint={help}
-        inputMode="decimal"
+        inputMode={whole ? "numeric" : "decimal"}
         placeholder="0"
         selectTextOnFocus
         value={draft ?? (value ? grouped(value) : "")}
@@ -300,16 +322,16 @@ export const NumberField = ({
         onBlur={() => setDraft(null)}
         onChangeText={type}
         before={
-          unit === "₹" && (
+          after === undefined && (
             <T size={13} color="muted">
               ₹
             </T>
           )
         }
         after={
-          unit === "%" && (
+          !!after && (
             <T size={13} color="muted">
-              {t("% a year")}
+              {after}
             </T>
           )
         }
@@ -324,15 +346,22 @@ export const TextField = ({
   value,
   onChange,
   wide,
+  help,
+  ...rest
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   wide?: boolean;
-}) => (
+  help?: string;
+} & Pick<
+  TextInputProps,
+  "autoCapitalize" | "autoComplete" | "autoFocus" | "inputMode" | "maxLength" | "multiline" | "onSubmitEditing" | "placeholder" | "secureTextEntry"
+> & { after?: ReactNode }) => (
   <View style={fieldStyle(wide)}>
     <FieldLabel>{label}</FieldLabel>
-    <Input aria-label={label} autoCapitalize="words" maxLength={60} value={value} onChangeText={onChange} />
+    <Input aria-label={label} accessibilityHint={help} autoCapitalize="words" maxLength={60} {...rest} value={value} onChangeText={onChange} />
+    <Help>{help}</Help>
   </View>
 );
 
@@ -375,20 +404,11 @@ export function Segmented<V extends string | number>({
   onChange: (value: V) => void;
 }) {
   const c = useColors();
-  const still = useStill();
   const index = Math.max(0, options.findIndex((o) => o.value === value));
   const [width, setWidth] = useState(0);
   const step = Math.max(0, width - 6) / options.length;
-  const at = useRef(new Animated.Value(index)).current;
-
-  useEffect(() => {
-    Animated.timing(at, {
-      toValue: index,
-      duration: still ? 0 : 280,
-      easing: Easing.bezier(0.22, 1, 0.36, 1),
-      useNativeDriver: false,
-    }).start();
-  }, [at, index, still]);
+  const { at } = useBead(index);
+  const slide = useMemo(() => Animated.multiply(at, step), [at, step]);
 
   return (
     <View style={fieldStyle(true)}>
@@ -408,13 +428,14 @@ export function Segmented<V extends string | number>({
             width: step,
             borderRadius: 19,
             backgroundColor: c.strong,
-            transform: [{ translateX: Animated.multiply(at, step) }],
+            transform: [{ translateX: slide }],
           }}
         />
         {options.map((option) => {
           const chosen = option.value === value;
           return (
-            <Pressable
+            <Touch
+              kind="tick"
               key={option.value}
               role="radio"
               aria-label={option.note ? `${option.label}, ${option.note}` : option.label}
@@ -430,7 +451,7 @@ export function Segmented<V extends string | number>({
                   {option.note}
                 </T>
               )}
-            </Pressable>
+            </Touch>
           );
         })}
       </View>
@@ -481,7 +502,7 @@ export const Problems = ({ items }: { items: string[] }) => {
       <Icon name="alert" color={c.red} />
       <View style={{ flex: 1 }} role="alert">
         {items.map((item) => (
-          <T key={item}>{t(item)}</T>
+          <T key={item}>{item}</T>
         ))}
       </View>
     </Card>

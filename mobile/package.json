@@ -5,11 +5,14 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "policy": "node --experimental-strip-types store/make-policy.mts",
+    "practice": "node --experimental-strip-types tools/practice-server.mts",
+    "testcert": "node tools/test-certificate.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",
@@ -19,6 +22,8 @@
     "expo-crypto": "~58.0.9",
     "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.12",
+    "expo-haptics": "~58.0.8",
+    "expo-network": "~58.0.6",
     "expo-print": "~58.0.9",
     "expo-secure-store": "~58.0.4",
     "expo-sharing": "~58.0.25",

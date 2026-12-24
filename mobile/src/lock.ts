@@ -31,12 +31,33 @@ const readLock = (): Lock | null => {
 };
 const writeLock = (lock: Lock) => writeSecret(KEY, JSON.stringify(lock));
 
+/** When the PIN or the fingerprint was last right. */
+const OPENED = "fibe-opened";
+/** Used until the society's server says something else. */
+export const USUAL_LOCK_MINUTES = 1440;
+/** Time in the background after which "every time" asks again. */
+const MOMENT = 60_000;
+
 export const hasPin = () => readLock() !== null;
-export const removePin = () => deleteSecret(KEY);
+export const removePin = async () => {
+  await deleteSecret(OPENED);
+  await deleteSecret(KEY);
+};
+export const noteOpened = () => writeSecret(OPENED, String(Date.now()));
+
+/** Whether the PIN or fingerprint is needed now. `away` is the time in the background, or null when the app just started. */
+export const mustUnlock = (minutes = USUAL_LOCK_MINUTES, away: number | null = null): boolean => {
+  if (!hasPin()) return false;
+  if (!minutes) return away === null || away > MOMENT;
+  const since = Date.now() - Number(readSecret(OPENED) || NaN);
+  // A clock that was turned back does not keep the app open.
+  return !(since >= 0 && since < minutes * 60_000);
+};
 
 export const setPin = async (pin: string): Promise<void> => {
   const salt = Crypto.randomUUID();
   writeLock({ salt, hash: await hashPin(pin, salt), wrong: 0, until: 0 });
+  noteOpened();
 };
 
 export type PinResult = { ok: true } | { ok: false; waitSeconds: number };

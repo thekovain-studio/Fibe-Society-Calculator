@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { PanResponder, type LayoutChangeEvent, type ViewProps } from "react-native";
+import { feel } from "../ui/feel";
 
 /**
  * Touch or slide across a chart to pick one of `count` columns. A mostly
@@ -8,6 +9,14 @@ import { PanResponder, type LayoutChangeEvent, type ViewProps } from "react-nati
 export const useScrub = (count: number, first: number) => {
   const [chosen, setChosen] = useState(first);
   const at = Math.min(count - 1, Math.max(0, chosen));
+  const shown = useRef(at);
+  shown.current = at;
+  const choose = (next: number) => {
+    if (next === shown.current) return;
+    shown.current = next;
+    feel("tick");
+    setChosen(next);
+  };
   const width = useRef(1);
   const from = useRef(0);
   const latest = useRef(count);
@@ -28,7 +37,7 @@ export const useScrub = (count: number, first: number) => {
   function move(dx: number) {
     const share = (from.current + dx) / width.current;
     const last = latest.current - 1;
-    setChosen(Math.min(last, Math.max(0, Math.floor(share * latest.current))));
+    choose(Math.min(last, Math.max(0, Math.floor(share * latest.current))));
   }
 
   const props: ViewProps = {
@@ -40,7 +49,7 @@ export const useScrub = (count: number, first: number) => {
     "aria-valuenow": at + 1,
     accessibilityActions: [{ name: "increment" }, { name: "decrement" }],
     onAccessibilityAction: (e) =>
-      setChosen(Math.min(count - 1, Math.max(0, at + (e.nativeEvent.actionName === "increment" ? 1 : -1)))),
+      choose(Math.min(count - 1, Math.max(0, at + (e.nativeEvent.actionName === "increment" ? 1 : -1)))),
     onLayout: (e: LayoutChangeEvent) => {
       width.current = Math.max(1, e.nativeEvent.layout.width);
     },

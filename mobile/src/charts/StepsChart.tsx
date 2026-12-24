@@ -3,6 +3,7 @@ import type { Evaluation } from "../closing";
 import { amountSteps, type Step } from "../explain";
 import { t } from "../i18n";
 import { money } from "../loanEngine";
+import { Enter } from "../ui/motion";
 import { Money, T } from "../ui/Text";
 import { useColors, type Colors } from "../ui/theme";
 
@@ -37,7 +38,7 @@ export const StepsChart = ({ result }: { result: Evaluation }) => {
   const note = (id: Step["id"]) => {
     if (id === "early")
       return t("{amount} a month for {n} months", { amount: money(calc.monthlyInterestDiff), n: calc.futureCount });
-    if (id === "unpaid")
+    if (id === "unpaid" && Math.abs(calc.nrUnpaidCount * calc.monthlyInterest - calc.nrInterest) < 0.005)
       return t("{n} × {amount} interest in each EMI", {
         n: calc.nrUnpaidCount,
         amount: money(calc.monthlyInterest).replace(".00", ""),
@@ -47,7 +48,7 @@ export const StepsChart = ({ result }: { result: Evaluation }) => {
 
   return (
     <View style={{ gap: 12 }}>
-      {steps.map((step) => {
+      {steps.map((step, i) => {
         const left = Math.max(0, Math.min(step.from, step.from + step.value));
         return (
           <View
@@ -74,8 +75,10 @@ export const StepsChart = ({ result }: { result: Evaluation }) => {
                 {note(step.id)}
               </T>
             )}
-            <View aria-hidden style={{ height: 8, marginTop: 6, borderRadius: 4, backgroundColor: c.well }}>
-              <View
+            <View aria-hidden style={{ height: 8, marginTop: 6, borderRadius: 4, overflow: "hidden", backgroundColor: c.well }}>
+              <Enter
+                kind="side"
+                order={i}
                 style={{
                   position: "absolute",
                   top: 0,

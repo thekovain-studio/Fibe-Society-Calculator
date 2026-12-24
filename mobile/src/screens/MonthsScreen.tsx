@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { PenaltyChart } from "../charts/LoanCharts";
 import { monthName, monthYear, t } from "../i18n";
 import { FIXED_POLICY, monthIndex, monthKeyFromIndex, type CurrentMonthMode, type NRRow } from "../loanEngine";
-import { Card, Line, NumberField, Press, Problems, Round, Section, TextButton } from "../ui/controls";
+import { Changes, PenaltyChoice } from "../ui/Changes";
+import { Card, Fields, Line, NumberField, Press, Problems, Round, Section, TextButton, Touch } from "../ui/controls";
 import { DateField } from "../ui/DateField";
 import { Icon } from "../ui/Icon";
 import { Money, T } from "../ui/Text";
+import { Spot } from "../ui/Tour";
 import { useColors } from "../ui/theme";
 import type { Loan } from "../useLoan";
 
@@ -21,6 +23,8 @@ const CURRENT_MONTH_CHOICES: Array<{ value: CurrentMonthMode; label: string; not
 export const MonthsScreen = ({ loan }: { loan: Loan }) => {
   const c = useColors();
   const { form, calc, update, toggleMonth, setPaid, problems } = loan;
+  /** The server gives the penalty of all months together, so none is shown for each. */
+  const own = loan.source !== "server";
   const closing = monthIndex(form.asOfDate);
   const closingYear = Math.floor(closing / 12);
   const [year, setYear] = useState(closingYear);
@@ -31,9 +35,13 @@ export const MonthsScreen = ({ loan }: { loan: Loan }) => {
   return (
     <>
       <Problems
-        items={later ? [...problems, t("{n} chosen after the closing date, not counted", { n: later })] : problems}
+        items={[
+          ...problems.map((x) => t(x)),
+          ...(later ? [t("{n} chosen after the closing date, not counted", { n: later })] : []),
+        ]}
       />
 
+      <Spot id="months">
       <Section
         title={t("Tap the months not paid")}
         action={
@@ -65,6 +73,7 @@ export const MonthsScreen = ({ loan }: { loan: Loan }) => {
                   const off = index > closing && !chosen;
                   return (
                     <Press
+                      kind="tick"
                       key={key}
                       aria-selected={chosen}
                       aria-label={`${monthYear(index)}${chosen ? `, ${t("Not paid").toLowerCase()}` : ""}`}
@@ -107,6 +116,7 @@ export const MonthsScreen = ({ loan }: { loan: Loan }) => {
           />
         </Card>
       </Section>
+      </Spot>
 
       {form.unpaidMonths.includes(monthKeyFromIndex(closing)) && (
         <Section
@@ -118,7 +128,8 @@ export const MonthsScreen = ({ loan }: { loan: Loan }) => {
               {CURRENT_MONTH_CHOICES.map((choice) => {
                 const chosen = form.currentMonthMode === choice.value;
                 return (
-                  <Pressable
+                  <Touch
+                    kind="tick"
                     key={choice.value}
                     role="radio"
                     aria-checked={chosen}
@@ -146,7 +157,7 @@ export const MonthsScreen = ({ loan }: { loan: Loan }) => {
                     >
                       {chosen && <Icon name="check" size={14} color={c.onStrong} />}
                     </View>
-                  </Pressable>
+                  </Touch>
                 );
               })}
             </View>
@@ -154,7 +165,7 @@ export const MonthsScreen = ({ loan }: { loan: Loan }) => {
         </Section>
       )}
 
-      {fined.length > 1 && (
+      {own && fined.length > 1 && (
         <Section title={t("Penalty for each month")} note={t("Older months cost more")}>
           <Card>
             <PenaltyChart rows={fined} />
@@ -163,12 +174,17 @@ export const MonthsScreen = ({ loan }: { loan: Loan }) => {
       )}
 
       {calc.nrRows.length > 0 && form.monthlyPrincipal > 0 && (
-        <Section title={t("What each month adds")} note={t("Open a month if part of it was already paid")}>
-          <Card style={{ padding: 4 }}>
-            {calc.nrRows.map((row) => (
-              <MonthRow key={row.monthKey} row={row} onPaid={(v) => setPaid(row.monthKey, v)} />
-            ))}
-          </Card>
+        <Section
+          title={t(own ? "What each month adds" : "What the unpaid months add")}
+          note={t(own ? "Open a month if part of it was already paid" : "Worked out by the desktop")}
+        >
+          {own && (
+            <Card style={{ padding: 4 }}>
+              {calc.nrRows.map((row) => (
+                <MonthRow key={row.monthKey} row={row} onPaid={(v) => setPaid(row.monthKey, v)} />
+              ))}
+            </Card>
+          )}
           <Card style={{ paddingVertical: 8 }}>
             <Line label={t("Principal")} value={<Money value={calc.nrPrincipal} />} />
             <Line label={t("Interest")} value={<Money value={calc.nrInterest} />} />
@@ -179,10 +195,16 @@ export const MonthsScreen = ({ loan }: { loan: Loan }) => {
               value={<Money value={calc.nrCombinedTotal} size={17} weight={600} />}
             />
           </Card>
+          {(form.noPenalty || calc.totalPenalty > 0) && (
+            <Fields>
+              <PenaltyChoice loan={loan} />
+            </Fields>
+          )}
+          <Changes loan={loan} />
         </Section>
       )}
 
-      <PenaltyRules />
+      {own && <PenaltyRules />}
     </>
   );
 };
@@ -217,7 +239,7 @@ const MonthRow = ({ row, onPaid }: { row: NRRow; onPaid: (value: number) => void
   const [open, setOpen] = useState(false);
   return (
     <View>
-      <Pressable
+      <Touch
         role="button"
         aria-expanded={open}
         onPress={() => setOpen(!open)}
@@ -233,7 +255,7 @@ const MonthRow = ({ row, onPaid }: { row: NRRow; onPaid: (value: number) => void
         <View style={open && { transform: [{ rotate: "180deg" }] }}>
           <Icon name="down" size={18} color={c.faint} />
         </View>
-      </Pressable>
+      </Touch>
       {open && (
         <View style={{ paddingHorizontal: 12, paddingBottom: 12 }}>
           <Line label={t("Principal due")} value={<Money value={row.duePrincipal} />} />

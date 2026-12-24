@@ -1,12 +1,14 @@
 import {
+  applyLoanRounding,
   computeLoanClosure,
   monthIndex,
   monthKeyFromIndex,
   round2,
   type CalculationResult,
   type NRInterval,
+  type NRRow,
 } from "./loanEngine";
-import type { LoanForm } from "./loanForm";
+import { serverClosing, type LoanForm, type ServerClosing } from "./loanForm";
 
 /** The society keeps at least this much in the member's RD and in their shares. */
 export const MIN_KEPT = 1000;
@@ -68,16 +70,89 @@ const findProblems = (form: LoanForm, calc: CalculationResult): string[] => {
   return problems;
 };
 
+/** Who worked the amount out. "same": the server, and this phone gets exactly the same. */
+export type Source = "phone" | "same" | "server";
+
+/** The server's amount and its parts, in place of what this phone worked out. */
+const withServer = (own: CalculationResult, form: LoanForm, x: ServerClosing): CalculationResult => {
+  const owed = form.outstandingPrincipal;
+  const interest = round2(x.amount - owed);
+  const early = round2(interest - x.interestDue - x.penaltyDue);
+  const netClosurePrincipal = round2(Math.max(0, owed - form.principalAdjustment));
+  const netClosureInterest = round2(Math.max(0, interest - form.interestAdjustment));
+  const finalClosureAmount = round2(netClosurePrincipal + netClosureInterest);
+  const unpaid = form.unpaidMonths.length;
+  const remainingScheduledInterest = round2((x.monthsLeft + unpaid) * x.monthlyInterest);
+  const remainingEmiTotal = round2(owed + remainingScheduledInterest);
+  return {
+    ...own,
+    monthlyInterest: x.monthlyInterest,
+    constantEMI: round2(form.monthlyPrincipal + x.monthlyInterest),
+    paidCount: Math.max(0, own.n - x.monthsLeft - unpaid),
+    futureCount: x.monthsLeft,
+    nrInterest: x.interestDue,
+    totalPenalty: x.penaltyDue,
+    nrCombinedTotal: round2(own.nrPrincipal + x.interestDue + x.penaltyDue),
+    apInterest: early,
+    monthlyInterestDiff: x.monthsLeft ? round2(early / x.monthsLeft) : 0,
+    grossClosurePrincipal: owed,
+    grossInterestPayable: interest,
+    netClosurePrincipal,
+    netClosureInterest,
+    finalClosureAmount,
+    remainingEmiTotal,
+    remainingPrincipal: owed,
+    remainingScheduledInterest,
+    interestSaved: Math.max(0, round2(remainingEmiTotal - finalClosureAmount)),
+  };
+};
+/** The figures a person sees. When they all agree, this phone's working explains the server's amount too. */
+const SEEN = ["finalClosureAmount", "constantEMI", "paidCount", "futureCount", "nrInterest", "totalPenalty", "apInterest", "grossInterestPayable"] as const;
+
+/** The same loan with no penalty charged. Rounded the way the amount was rounded before. */
+const withoutPenalty = (calc: CalculationResult, form: LoanForm, own: boolean): CalculationResult => {
+  const whole = own || Number.isInteger(calc.finalClosureAmount);
+  const round = (v: number) => (whole ? applyLoanRounding(round2(v), form.roundingMode) : round2(v));
+  const free = (row: NRRow): NRRow => ({ ...row, penaltyAmount: 0, monthTotalPayable: round2(row.unpaidPrincipal + row.normalInterest) });
+  const owed = calc.grossClosurePrincipal;
+  const grossInterestPayable = own ? round(calc.nrInterest + calc.apInterest) : round2(round(owed + calc.grossInterestPayable - calc.totalPenalty) - owed);
+  const netClosureInterest = round2(Math.max(0, grossInterestPayable - form.interestAdjustment));
+  const finalClosureAmount = own ? round(calc.netClosurePrincipal + netClosureInterest) : round2(calc.netClosurePrincipal + netClosureInterest);
+  return {
+    ...calc,
+    nrRows: calc.nrRows.map(free),
+    activeNRRows: calc.activeNRRows.map(free),
+    totalPenalty: 0,
+    nrCombinedTotal: round2(calc.nrPrincipal + calc.nrInterest),
+    grossInterestPayable,
+    netClosureInterest,
+    finalClosureAmount,
+    interestSaved: Math.max(0, round2(calc.remainingEmiTotal - finalClosureAmount)),
+  };
+};
+
 export const evaluate = (form: LoanForm) => {
-  const calc = computeLoanClosure({
+  const own = computeLoanClosure({
     ...form,
     hasNR: form.unpaidMonths.length > 0,
     nrIntervals: toIntervals(form.unpaidMonths),
   });
+  const given = serverClosing(form);
+  const theirs = given && withServer(own, form, given);
+  const source: Source = !theirs ? "phone" : SEEN.every((k) => Math.abs(own[k] - theirs[k]) < 0.005) ? "same" : "server";
+  const charged = theirs && source === "server" ? theirs : own;
+  const calc = form.noPenalty ? withoutPenalty(charged, form, source !== "server") : charged;
   const missing = findMissing(form);
-  const problems = findProblems(form, calc);
+  const problems = given
+    ? []
+    : form.fromServer?.closing?.noSlot
+      ? ["This phone cannot work out this loan after a change. Go back to the server's figures"]
+      : findProblems(form, own);
   return {
     calc,
+    /** What the penalty would have been. Zero when it is charged. */
+    penaltyRemoved: form.noPenalty ? charged.totalPenalty : 0,
+    source,
     /** Main figures not entered yet. */
     missing,
     problems,
@@ -91,6 +166,34 @@ export const evaluate = (form: LoanForm) => {
 };
 
 export type Evaluation = ReturnType<typeof evaluate>;
+
+export interface Comparison {
+  before: number;
+  now: number;
+  /** The desktop's amount, when only this phone's own working could be compared fairly. */
+  desktop: ServerClosing | null;
+  /** The figures as they were. */
+  back: Partial<LoanForm>;
+}
+
+/** The closing amount with and without what was tried: against the server's figures, or without deductions. Null when nothing differs. */
+export const compare = (form: LoanForm): Comparison | null => {
+  const back: Partial<LoanForm> = { ...(form.fromServer?.figures ?? { principalAdjustment: 0, interestAdjustment: 0 }), noPenalty: false };
+  const plain = { ...form, ...back };
+  const now = evaluate(form);
+  let before = evaluate(plain);
+  if (!now.ready || !before.ready) return null;
+  // The desktop may count a little differently, and that is not what the change did.
+  const mixed = before.source === "server" && now.source === "phone";
+  if (mixed) before = evaluate({ ...plain, fromServer: undefined });
+  if (!before.ready || before.calc.finalClosureAmount === now.calc.finalClosureAmount) return null;
+  return {
+    before: before.calc.finalClosureAmount,
+    now: now.calc.finalClosureAmount,
+    desktop: (mixed && form.fromServer?.closing) || null,
+    back,
+  };
+};
 
 const addMonths = (date: string, months: number): string => {
   const key = monthKeyFromIndex(monthIndex(date) + months);

@@ -2,17 +2,68 @@ import { View } from "react-native";
 import { MIN_KEPT } from "../closing";
 import { t } from "../i18n";
 import { money, type RoundingMode } from "../loanEngine";
+import type { Member, MemberLoan } from "../server/data";
+import type { ServerState } from "../server/useServer";
+import { Changes, PenaltyChoice } from "../ui/Changes";
 import { Fields, NumberField, Problems, Section, Segmented, TextField } from "../ui/controls";
 import { DateField } from "../ui/DateField";
 import { Dial } from "../ui/Dial";
+import { FromServer } from "../ui/FromServer";
+import { MemberFinder } from "../ui/MemberFinder";
+import { Spot } from "../ui/Tour";
 import type { Loan } from "../useLoan";
 
-export const LoanScreen = ({ loan }: { loan: Loan }) => {
+export const LoanScreen = ({
+  loan,
+  server,
+  onFill,
+  onSignIn,
+}: {
+  loan: Loan;
+  server: ServerState;
+  onFill: (member: Member, loan: MemberLoan) => void;
+  onSignIn: () => void;
+}) => {
   const { form, update, problems } = loan;
+  /** A loan from the server is complete. What someone wants to try comes first. */
+  const closing = (
+    <>
+      <Section title={t("Closing")}>
+        <Fields>
+          <PenaltyChoice loan={loan} />
+          <View style={{ width: "100%" }}><Dial value={form.asOfDate} onChange={(asOfDate) => update({ asOfDate })} /></View>
+                      <DateField
+              label={t("Closing date")}
+              help={t("Turn the red handle to change the day, or pick any date here")}
+              value={form.asOfDate}
+              onChange={(asOfDate) => update({ asOfDate })}
+            />
+          <NumberField
+            label={t("Take off the principal")}
+            help={t("Such as an advance already paid")}
+            value={form.principalAdjustment}
+            onChange={(principalAdjustment) => update({ principalAdjustment })}
+          />
+          <NumberField
+            label={t("Take off the interest")}
+            value={form.interestAdjustment}
+            onChange={(interestAdjustment) => update({ interestAdjustment })}
+          />
+        </Fields>
+      </Section>
+      <Changes loan={loan} />
+    </>
+  );
+
   return (
     <>
-      <Problems items={problems} />
+      <MemberFinder server={server} form={form} onFill={onFill} onSignIn={onSignIn} />
+      <Problems items={problems.map((x) => t(x))} />
+      <FromServer form={form} onUndo={update} />
 
+      {form.fromServer && closing}
+
+      <Spot id="loan-figures">
       <Section title={t("The loan")}>
         <Fields>
           <NumberField
@@ -42,6 +93,7 @@ export const LoanScreen = ({ loan }: { loan: Loan }) => {
           />
         </Fields>
       </Section>
+      </Spot>
 
       <Section title={t("Member")} note={t("Shown on the statement")}>
         <Fields>
@@ -56,28 +108,7 @@ export const LoanScreen = ({ loan }: { loan: Loan }) => {
         </Fields>
       </Section>
 
-      <Section title={t("Closing")}>
-        <Fields>
-          <View style={{ width: "100%" }}><Dial value={form.asOfDate} onChange={(asOfDate) => update({ asOfDate })} /></View>
-                      <DateField
-              label={t("Closing date")}
-              help={t("Turn the red handle to change the day, or pick any date here")}
-              value={form.asOfDate}
-              onChange={(asOfDate) => update({ asOfDate })}
-            />
-          <NumberField
-            label={t("Take off the principal")}
-            help={t("Such as an advance already paid")}
-            value={form.principalAdjustment}
-            onChange={(principalAdjustment) => update({ principalAdjustment })}
-          />
-          <NumberField
-            label={t("Take off the interest")}
-            value={form.interestAdjustment}
-            onChange={(interestAdjustment) => update({ interestAdjustment })}
-          />
-        </Fields>
-      </Section>
+      {!form.fromServer && closing}
 
       <Section
         title={t("RD and shares")}

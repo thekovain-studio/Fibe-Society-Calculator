@@ -1,17 +1,16 @@
 import { useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
+import { SavedOverview } from "../charts/SavedOverview";
 import { evaluate } from "../closing";
 import { longDate, t } from "../i18n";
 import type { Actions } from "../LoanApp";
-import { freshen, type LoanForm, type SavedLoan } from "../loanForm";
-import { Button, Card, Press, SearchField } from "../ui/controls";
+import { freshen, nameOf, type SavedLoan } from "../loanForm";
+import { Button, Card, Press, SearchField, Section, Touch } from "../ui/controls";
 import { Icon } from "../ui/Icon";
 import { Money, T } from "../ui/Text";
+import { Spot } from "../ui/Tour";
 import { useColors } from "../ui/theme";
 import type { Loan } from "../useLoan";
-
-const nameOf = (form: LoanForm) =>
-  form.memberName || (form.memberNo && `${t("Member")} ${form.memberNo}`) || form.loanNo || t("Loan without a name");
 
 export const SavedRow = ({
   saved,
@@ -29,7 +28,7 @@ export const SavedRow = ({
   const details = [form.loanNo !== name && form.loanNo, longDate(form.asOfDate)].filter(Boolean).join(", ");
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
-      <Pressable
+      <Touch
         role="button"
         testID="saved-row"
         onPress={onOpen}
@@ -56,7 +55,7 @@ export const SavedRow = ({
         ) : (
           <T color="muted">{t("Not ready yet")}</T>
         )}
-      </Pressable>
+      </Touch>
       {onRemove && (
         <Press
           aria-label={t("Delete {name}", { name })}
@@ -78,7 +77,7 @@ export const SavedScreen = ({ loan, actions }: { loan: Loan; actions: Actions })
   );
 
   return (
-    <>
+    <Spot id="saved" style={{ gap: 12 }}>
       {loan.saved.length > 0 && (
         <SearchField
           label={t("Search saved loans")}
@@ -87,6 +86,7 @@ export const SavedScreen = ({ loan, actions }: { loan: Loan; actions: Actions })
           onChange={setSearch}
         />
       )}
+      {!wanted && <SavedOverview saved={loan.saved} />}
       {shown.length > 0 ? (
         <Card style={{ padding: 4 }}>
           {shown.map((x) => (
@@ -119,6 +119,17 @@ export const SavedScreen = ({ loan, actions }: { loan: Loan; actions: Actions })
       <T size={12} color="muted" center>
         {t("Saved only on this phone")}
       </T>
-    </>
+      <Section title={t("Backup")} note={t("A file with every saved loan, in case the phone is lost or changed")}>
+        <Card style={{ gap: 12 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {loan.saved.length > 0 && <Button icon="share" label={t("Make a backup")} onPress={actions.backup} />}
+            <Button icon="open" label={t("Restore")} onPress={actions.restore} />
+          </View>
+          <T size={12} color="muted">
+            {t("Anyone with the file can read the loans in it, so keep it somewhere safe")}
+          </T>
+        </Card>
+      </Section>
+    </Spot>
   );
 };

@@ -1,5 +1,6 @@
 import { View } from "react-native";
 import { t } from "../i18n";
+import { Enter } from "../ui/motion";
 import { T } from "../ui/Text";
 import { useColors } from "../ui/theme";
 
@@ -23,8 +24,12 @@ export const Wave = ({ paid, unpaid, left }: { paid: number; unpaid: number; lef
         accessible
         role="img"
         aria-label={t("{paid} instalments paid, {unpaid} unpaid, {left} left", { paid, unpaid, left })}
-        style={{ height: 56, marginTop: 34, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+        style={{ height: 56, marginTop: 34 }}
       >
+        <Enter
+          kind="swell"
+          style={{ height: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+        >
         {Array.from({ length: count }, (_, k) => {
           const from = (k * total) / count;
           const to = ((k + 1) * total) / count;
@@ -42,6 +47,7 @@ export const Wave = ({ paid, unpaid, left }: { paid: number; unpaid: number; lef
             />
           );
         })}
+        </Enter>
         <View
           style={{ position: "absolute", top: -8, bottom: -6, left: `${now}%`, width: 2, marginLeft: -1, backgroundColor: c.red }}
         />

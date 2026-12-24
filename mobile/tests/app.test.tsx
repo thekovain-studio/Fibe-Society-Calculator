@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, act } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
 import * as SecureStore from "expo-secure-store";
 import { readdirSync, readFileSync } from "node:fs";
 import { AppState, BackHandler } from "react-native";
@@ -7,8 +8,9 @@ import App from "../src/App";
 import { HINDI } from "../src/hindi";
 import { setLang, untranslated } from "../src/i18n";
 import { emptyForm, type LoanForm } from "../src/loanForm";
-import { checkPin, setPin } from "../src/lock";
-import { shareStatement } from "../src/share";
+import { checkPin, mustUnlock, setPin } from "../src/lock";
+import { clearShared, pickBackup, shareBackup, shareStatement } from "../src/share";
+import { setFeel } from "../src/ui/feel";
 
 const loan = (changes: Partial<LoanForm> = {}): LoanForm => ({
   ...emptyForm(),
@@ -18,11 +20,20 @@ const loan = (changes: Partial<LoanForm> = {}): LoanForm => ({
   asOfDate: "2026-11-13",
   ...changes,
 });
+/** As if the time the app stays unlocked has passed. */
+const lockAgain = () => SecureStore.deleteItemAsync("fibe-opened");
 const draft = (form: LoanForm) =>
   localStorage.setItem("fibe-loan", JSON.stringify({ id: null, savedOn: "2026-11-13", form }));
-const start = async () => {
+/** Opens the app on Home. */
+const open = async () => {
   await cleanup();
   await render(<App />);
+};
+/** Opens the app and goes to the loan closure, unless the PIN is asked first. */
+const start = async () => {
+  await open();
+  const loanTab = screen.queryByRole("tab", { name: /^(Loan|लोन)$/ });
+  if (loanTab) await fireEvent.press(loanTab);
 };
 
 const press = async (name: string | RegExp) => fireEvent.press(screen.getByRole("button", { name }));
@@ -48,7 +59,9 @@ const digits = async (pin: string) => {
 beforeEach(async () => {
   jest.useFakeTimers({ now: new Date(2026, 10, 13, 10), doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
   localStorage.clear();
+  localStorage.setItem("fibe-tour", "seen");
   await SecureStore.deleteItemAsync("fibe-lock");
+  await lockAgain();
   setLang("en");
   jest.clearAllMocks();
 });
@@ -68,20 +81,20 @@ describe("loan", () => {
     expect(live()).toContain("Not ready yet");
     await type("Principal still owed", "225000");
     expect(live()).toContain("₹2,52,015");
-    await tab("Home");
+    await tab("Answer");
     expect(answer()).toBe("₹2,52,015");
   });
   it("cleans up what is typed and refuses impossible figures", async () => {
     draft(loan());
     await start();
-    await tab("Loan");
+    await tab("Details");
     await type("Loan amount", "₹ 4,50,000.759 abc");
     expect(screen.getByLabelText("Loan amount").props.value).toBe("4,50,000.75");
     await type("Interest rate", "101");
     expect(screen.getByLabelText("Interest rate").props.value).toBe("12");
     await type("Principal still owed", "600000");
     expect(screen.getByText("Principal still owed is more than the loan amount")).toBeTruthy();
-    for (const name of ["Home", "Charts", "Statement"]) {
+    for (const name of ["Answer", "Charts", "Statement"]) {
       await tab(name);
       expect(screen.getByText("Correct the loan first")).toBeTruthy();
       expect(screen.queryByText(/₹/)).toBeNull();
@@ -90,7 +103,7 @@ describe("loan", () => {
   it("picks a closing date from the calendar and the dial", async () => {
     draft(loan());
     await start();
-    await tab("Loan");
+    await tab("Details");
     await press("Closing date, 13 Nov 2026");
     await press("Next month");
     await press("5 Dec 2026");
@@ -159,7 +172,7 @@ describe("saved loans", () => {
     await start();
     await press("Save");
     await press("New loan");
-    await tab("Loan");
+    await tab("Details");
     await type("Member name", "Ravi Kumar");
     await press("Saved loans");
     await press("Save this loan");
@@ -206,6 +219,7 @@ describe("statement", () => {
     await press("Copy statement");
     await screen.findByText("Statement copied");
     const copied = jest.mocked(Clipboard.setStringAsync).mock.calls[0][0];
+    expect(copied).toContain("SOCIETY DESK");
     expect(copied).toContain("Member Name: Asha Patil");
     expect(copied).toContain("FINAL CLOSURE AMOUNT: ₹2,52,015.00");
     await press("Share PDF");
@@ -238,13 +252,20 @@ describe("PIN lock", () => {
     await digits("1234");
     await screen.findByText("Turn off the PIN");
     expect(SecureStore.getItem("fibe-lock")).not.toContain("1234\"");
+    expect(screen.getByText("PIN or fingerprint asked again: After 1 day")).toBeTruthy();
 
+    // Opening the app again on the same day needs no PIN.
+    await start();
+    expect(answer()).toBe("₹2,52,015");
+    await lockAgain();
     await start();
     expect(screen.queryByTestId("answer")).toBeNull();
     await digits("0000");
     await screen.findByText("Wrong PIN. Try again");
     await digits("1234");
-    await waitFor(() => expect(answer()).toBe("₹2,52,015"));
+    await screen.findByRole("tab", { name: "Loan" });
+    await tab("Loan");
+    expect(answer()).toBe("₹2,52,015");
     await press("Settings");
     await press("Turn off the PIN");
     await digits("1234");
@@ -259,7 +280,7 @@ describe("PIN lock", () => {
     jest.setSystemTime(Date.now() + 31_000);
     expect(await checkPin("1234")).toEqual({ ok: true });
   });
-  it("locks after a minute in the background, not before", async () => {
+  it("locks a day after the last PIN, not before, also when the app was closed", async () => {
     draft(loan());
     const listen = jest.spyOn(AppState, "addEventListener");
     await start();
@@ -267,23 +288,134 @@ describe("PIN lock", () => {
     const change = listen.mock.calls.filter(([name]) => name === "change").map(([, f]) => f);
     const goTo = (state: "background" | "active") => act(async () => change.forEach((f) => f(state)));
     await goTo("background");
-    jest.setSystemTime(Date.now() + 30_000);
+    jest.setSystemTime(Date.now() + 23 * 3_600_000);
     await goTo("active");
     expect(answer()).toBeTruthy();
     await goTo("background");
-    jest.setSystemTime(Date.now() + 61_000);
+    jest.setSystemTime(Date.now() + 61 * 60_000);
     await goTo("active");
     expect(screen.getByText("Enter your PIN")).toBeTruthy();
+    await start();
+    expect(screen.getByText("Enter your PIN")).toBeTruthy();
+    // The right PIN starts a new day.
+    await digits("1234");
+    await screen.findByRole("tab", { name: "Loan" });
+    await tab("Loan");
+    expect(answer()).toBeTruthy();
+    await start();
+    expect(answer()).toBeTruthy();
+  });
+  it("follows the time it is given, and is not fooled by a clock turned back", async () => {
+    expect(mustUnlock(0)).toBe(false);
+    await setPin("1234");
+    expect([mustUnlock(0), mustUnlock(0, 30_000), mustUnlock(0, 61_000)]).toEqual([true, false, true]);
+    jest.setSystemTime(Date.now() + 61 * 60_000);
+    expect([mustUnlock(60), mustUnlock(180), mustUnlock()]).toEqual([true, false, false]);
+    jest.setSystemTime(Date.now() - 2 * 3_600_000);
+    expect(mustUnlock()).toBe(true);
   });
   it("erases every loan when the PIN is forgotten", async () => {
     await setPin("1234");
+    await lockAgain();
     draft(loan());
     await start();
     await press("Forgot the PIN?");
     await press("Erase all loans");
-    await screen.findByText("No loan entered yet");
+    await screen.findByRole("button", { name: "Society server" });
+    expect(screen.queryByText("The loan you have open")).toBeNull();
+    // Once when the app opened, once with the loans.
+    expect(clearShared).toHaveBeenCalledTimes(2);
     expect(localStorage.getItem("fibe-loan")).toBeNull();
     expect(SecureStore.getItem("fibe-lock")).toBeNull();
+  });
+});
+
+describe("feedback you can feel", () => {
+  it("answers buttons, choices, charts, success and mistakes", async () => {
+    draft(loan());
+    await start();
+    jest.clearAllMocks();
+    await press("Save");
+    expect(Haptics.impactAsync).toHaveBeenCalledTimes(1);
+    expect(Haptics.notificationAsync).toHaveBeenLastCalledWith("success");
+    await tab("Charts");
+    expect(Haptics.selectionAsync).toHaveBeenCalledTimes(1);
+    const chart = screen.getByLabelText("How the loan goes down");
+    const move = (actionName: string) => fireEvent(chart, "accessibilityAction", { nativeEvent: { actionName } });
+    await move("increment");
+    expect(Haptics.selectionAsync).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 70; i++) await move("increment");
+    // Silent once the end is reached.
+    expect(jest.mocked(Haptics.selectionAsync).mock.calls.length).toBe(1 + 60 - 15);
+    await setPin("1234");
+    await lockAgain();
+    await start();
+    await digits("0000");
+    await screen.findByText("Wrong PIN. Try again");
+    expect(Haptics.notificationAsync).toHaveBeenLastCalledWith("error");
+  });
+  it("stays quiet when turned off, also after a restart", async () => {
+    await start();
+    await press("Settings");
+    await fireEvent.press(screen.getByRole("radio", { name: "Off" }));
+    jest.clearAllMocks();
+    await press("Back");
+    await tab("Details");
+    expect(Haptics.impactAsync).not.toHaveBeenCalled();
+    expect(Haptics.selectionAsync).not.toHaveBeenCalled();
+    expect(localStorage.getItem("fibe-feel")).toBe("off");
+    setFeel(true);
+  });
+  it("leaves no plain button without it", () => {
+    for (const dir of ["src", "src/ui", "src/screens", "src/charts", "src/calc"])
+      for (const file of readdirSync(dir).filter((f) => f.endsWith(".tsx") && f !== "controls.tsx"))
+        expect([file, /<(Pressable|Touchable)/.test(readFileSync(`${dir}/${file}`, "utf8"))]).toEqual([file, false]);
+  });
+});
+
+describe("all saved loans", () => {
+  const saved = (id: string, changes: Partial<LoanForm>) => ({ id, savedOn: "2026-11-13", form: loan(changes) });
+  const keep = (...list: unknown[]) => localStorage.setItem("fibe-loans", JSON.stringify(list));
+
+  it("adds them up, once there are two that can be closed", async () => {
+    keep(saved("a", { memberName: "Asha" }));
+    await start();
+    await press("Saved loans");
+    expect(screen.queryByText("All saved loans")).toBeNull();
+    keep(saved("a", { memberName: "Asha" }), saved("b", { memberName: "Ravi", outstandingPrincipal: 30000 }), saved("c", { loanAmt: 0 }));
+    await start();
+    await press("Saved loans");
+    expect(screen.getByText("To close 2 loans")).toBeTruthy();
+  });
+
+  it("makes a backup that brings back what was lost and leaves the rest alone", async () => {
+    keep(saved("a", { memberName: "Asha" }), saved("b", { memberName: "Ravi" }));
+    await start();
+    await press("Saved loans");
+    await press("Make a backup");
+    const file = jest.mocked(shareBackup).mock.calls[0][0];
+    keep(saved("a", { memberName: "Asha changed" }));
+    jest.mocked(pickBackup).mockResolvedValue(file);
+    await start();
+    await press("Saved loans");
+    await press("Restore");
+    expect(names()).toEqual(["Asha changed", "Ravi"]);
+    expect(screen.getByText("Loans added: 1")).toBeTruthy();
+    await press("Undo");
+    expect(names()).toEqual(["Asha changed"]);
+  });
+
+  it("refuses other files and changes nothing", async () => {
+    keep(saved("a", { memberName: "Asha" }));
+    const before = localStorage.getItem("fibe-loans");
+    await start();
+    await press("Saved loans");
+    for (const file of ["", "holiday photo", "{}", '{"kind":"society-loan-backup","version":1,"savedOn":"","loans":[{"id":"x"}]}']) {
+      jest.mocked(pickBackup).mockResolvedValue(file);
+      await press("Restore");
+      expect(screen.getByText("This file is not a backup from this app, or it is damaged")).toBeTruthy();
+    }
+    expect(localStorage.getItem("fibe-loans")).toBe(before);
   });
 });
 
@@ -299,13 +431,33 @@ describe("moving around", () => {
       });
       return used;
     };
-    await tab("Loan");
+    await tab("Details");
     await press("Settings");
     expect(await back()).toBe(true);
     expect(text("title")).toBe("Loan details");
     expect(await back()).toBe(true);
     expect(text("title")).toBe("Loan closure");
+    expect(await back()).toBe(true);
+    expect(text("title")).toBe("Society Desk");
     expect(await back()).toBe(false);
+  });
+  it("hides the old screen while the new one slides in, then removes it", async () => {
+    await start();
+    await tab("Details");
+    expect(screen.getAllByTestId("title")).toHaveLength(1);
+    expect(screen.getAllByTestId("title", { includeHiddenElements: true })).toHaveLength(2);
+    await act(async () => jest.advanceTimersByTime(1000));
+    expect(screen.getAllByTestId("title", { includeHiddenElements: true })).toHaveLength(1);
+    expect(text("title")).toBe("Loan details");
+  });
+  it("shows the privacy policy and goes back to Settings", async () => {
+    await start();
+    await press("Settings");
+    await press("Privacy policy");
+    expect(text("title")).toBe("Privacy policy");
+    expect(screen.getByText(/Everything you enter stays on your phone/)).toBeTruthy();
+    await press("Back");
+    expect(text("title")).toBe("Settings");
   });
   it("remembers the dark look", async () => {
     await start();
@@ -326,7 +478,7 @@ describe("Hindi", () => {
     ]) {
       draft(form);
       await start();
-      for (const name of ["लोन", "बकाया", "चार्ट", "स्टेटमेंट"]) await tab(name);
+      for (const name of ["विवरण", "बकाया", "चार्ट", "स्टेटमेंट"]) await tab(name);
       await press("सेव किए गए लोन");
       await press("पीछे");
       await press("सेटिंग्स");
@@ -334,7 +486,7 @@ describe("Hindi", () => {
     expect([...untranslated]).toEqual([]);
   });
   it("has every text written in the code", () => {
-    const used = ["src", "src/ui", "src/screens", "src/charts"].flatMap((dir) =>
+    const used = ["src", "src/ui", "src/screens", "src/charts", "src/calc"].flatMap((dir) =>
       readdirSync(dir)
         .filter((f) => /\.tsx?$/.test(f))
         .flatMap((f) => [...readFileSync(`${dir}/${f}`, "utf8").matchAll(/\bt\(\s*"([^"]+)"/g)].map((m) => m[1]))

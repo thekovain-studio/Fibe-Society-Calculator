@@ -1,0 +1,32 @@
+<!doctype html>
+<!--
+  The app icon, 1024 x 1024: the app's own dial, with the rupee in the middle.
+  icon.html          the full icon
+  icon.html#fore     Android foreground: clear background, inside the safe circle
+  icon.html#mono     Android themed icon: one colour
+  icon.html#splash   opening screen: dark on a clear background
+-->
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Inter; src: url("../node_modules/@expo-google-fonts/inter/600SemiBold/Inter_600SemiBold.ttf"); }
+  * { margin: 0; }
+  body { width: 1024px; height: 1024px; }
+</style>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024"></svg>
+<script>
+  const kind = location.hash.slice(1);
+  const [ink, faint, red] = kind === "mono" ? ["#000", "rgba(0,0,0,.45)", "#000"] : kind === "splash" ? ["#0e0e10", "#a9a9b2", "#e0262f"] : ["#fff", "#6d6d76", "#ff4a50"];
+  if (!kind) document.body.style.background = "#0e0e10";
+  const svg = document.querySelector("svg");
+  if (kind === "fore" || kind === "mono") svg.setAttribute("viewBox", "-88 -88 1200 1200");
+  if (kind === "splash") svg.setAttribute("viewBox", "142 142 740 740");
+  const N = 32;
+  let s = "";
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2, now = i === 27, paid = i < 27;
+    const at = (r) => `${512 + r * Math.sin(a)} ${512 - r * Math.cos(a)}`;
+    s += `<path d="M${at(now ? 228 : 246)}L${at(now ? 338 : 320)}" stroke="${now ? red : paid ? ink : faint}" stroke-width="${now ? 34 : 26}" stroke-linecap="round"/>`;
+  }
+  s += `<text x="512" y="600" text-anchor="middle" font-family="Inter" font-size="244" fill="${ink}">₹</text>`;
+  svg.innerHTML = s;
+</script>

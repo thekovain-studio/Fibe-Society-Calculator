@@ -1,5 +1,6 @@
-import type { Evaluation } from "./closing";
+import { evaluate, MIN_KEPT, type Adjustment, type Evaluation } from "./closing";
 import { round2, type CalculationResult } from "./loanEngine";
+import { freshen, type LoanForm, type SavedLoan } from "./loanForm";
 
 export type Part = "principal" | "interest" | "penalty";
 
@@ -85,3 +86,40 @@ export const principalAfter = (loanAmt: number, n: number, month: number) =>
 /** Real interest for one instalment (1 is the first), on the balance owed before it. */
 export const realInterest = (loanAmt: number, calc: CalculationResult, month: number) =>
   round2(principalAfter(loanAmt, calc.n, month - 1) * calc.monthlyRate);
+
+export type BalancePart = "used" | "held" | "kept" | "left";
+
+/** What happens to the member's RD and shares. The parts of each add up to its balance. */
+export const balanceUse = (form: LoanForm, { fromRd, fromShare }: Adjustment) => {
+  const split = (id: "rd" | "share", total: number, used: number, locked: number) => {
+    const held = Math.min(locked, round2(total - used));
+    const kept = Math.min(MIN_KEPT, round2(total - used - held));
+    const parts: Array<{ part: BalancePart; value: number }> = [
+      { part: "used", value: used },
+      { part: "held", value: held },
+      { part: "kept", value: kept },
+      { part: "left", value: round2(total - used - held - kept) },
+    ];
+    return { id, total, parts: parts.filter((x) => x.value > 0) };
+  };
+  return [split("rd", form.rdBalance, fromRd, form.rdLocked), split("share", form.shareBalance, fromShare, 0)].filter(
+    (x) => x.total > 0
+  );
+};
+
+/** Every saved loan that can be closed, largest first, and what they add up to. */
+export const overview = (saved: SavedLoan[]) => {
+  const sums: Record<Part, number> = { principal: 0, interest: 0, penalty: 0 };
+  let total = 0;
+  const loans = saved.flatMap(({ id, form: stored, savedOn }) => {
+    const form = freshen(stored, savedOn);
+    const { ready, calc } = evaluate(form);
+    if (!ready) return [];
+    for (const x of splitAmount(calc)) sums[x.part] = round2(sums[x.part] + x.value);
+    total = round2(total + calc.finalClosureAmount);
+    return [{ id, form, amount: calc.finalClosureAmount }];
+  });
+  loans.sort((a, b) => b.amount - a.amount);
+  const parts = (Object.keys(sums) as Part[]).map((part) => ({ part, value: sums[part] })).filter((x) => x.value > 0);
+  return { total, parts, loans };
+};

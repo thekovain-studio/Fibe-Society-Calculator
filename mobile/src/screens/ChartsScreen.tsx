@@ -1,4 +1,5 @@
 import { View } from "react-native";
+import { BalancesChart } from "../charts/BalancesChart";
 import { BalanceChart, InterestChart, WaitChart } from "../charts/LoanCharts";
 import { PART_COLOR, PART_LABEL, Swatch } from "../charts/parts";
 import { StepsChart } from "../charts/StepsChart";
@@ -7,6 +8,7 @@ import type { Actions } from "../LoanApp";
 import { Card, Section } from "../ui/controls";
 import { NotReady } from "../ui/NotReady";
 import { Money, T } from "../ui/Text";
+import { Spot } from "../ui/Tour";
 import { useColors } from "../ui/theme";
 import type { Loan } from "../useLoan";
 
@@ -14,17 +16,29 @@ import type { Loan } from "../useLoan";
 export const ChartsScreen = ({ loan, actions }: { loan: Loan; actions: Actions }) => {
   if (!loan.ready) return <NotReady loan={loan} onEdit={() => actions.go("loan")} />;
   const { form, calc } = loan;
+  /** This phone's own month by month working fits the amount shown. */
+  const own = loan.source !== "server";
   const most = Math.max(calc.finalClosureAmount, calc.remainingEmiTotal, 1);
 
   return (
     <>
+      <Spot id="charts">
       <Section title={t("How the amount is worked out")} note={t("Each bar starts where the one above it ends")}>
         <Card>
           <StepsChart result={loan} />
         </Card>
       </Section>
+      </Spot>
 
-      {calc.futureCount > 0 && (
+      {loan.hasBalances && (
+        <Section title={t("How RD and shares are used")} note={t("RD is used first, then shares. ₹1,000 stays in each")}>
+          <Card>
+            <BalancesChart form={form} result={loan} />
+          </Card>
+        </Section>
+      )}
+
+      {own && calc.futureCount > 0 && (
         <Section
           title={t("Why closing early adds interest")}
           note={t(
@@ -66,7 +80,7 @@ export const ChartsScreen = ({ loan, actions }: { loan: Loan; actions: Actions }
         </Card>
       </Section>
 
-      {calc.futureCount > 1 && (
+      {own && calc.futureCount > 1 && (
         <Section title={t("The cost of waiting")} note={t("Slide along the bars to compare dates")}>
           <Card>
             <WaitChart form={form} calc={calc} />
@@ -74,11 +88,19 @@ export const ChartsScreen = ({ loan, actions }: { loan: Loan; actions: Actions }
         </Section>
       )}
 
-      <Section title={t("How the loan goes down")} note={t("Slide along the chart to see any month")}>
+      {own ? (
+        <Section title={t("How the loan goes down")} note={t("Slide along the chart to see any month")}>
+          <Card>
+            <BalanceChart form={form} calc={calc} />
+          </Card>
+        </Section>
+      ) : (
         <Card>
-          <BalanceChart form={form} calc={calc} />
+          <T size={13} color="muted" center>
+            {t("The desktop worked this amount out. Its month by month working is in Loan Early Closure on the desktop")}
+          </T>
         </Card>
-      </Section>
+      )}
     </>
   );
 };

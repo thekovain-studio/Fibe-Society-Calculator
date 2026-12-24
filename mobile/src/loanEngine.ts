@@ -23,6 +23,9 @@ const MONTH_NAMES = [
   "Dec",
 ];
 
+/** More than any society has. A larger figure is a mistake, and paise would get lost in it. */
+export const MOST = 1e13;
+
 export const round2 = (v: number): number =>
   Math.round((v + Number.EPSILON) * 100) / 100;
 

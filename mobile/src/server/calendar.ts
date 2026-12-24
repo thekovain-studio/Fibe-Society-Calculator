@@ -22,17 +22,18 @@ export interface Page {
 }
 
 const day = (x: unknown) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}/.test(x) ? x.slice(0, 10) : "");
+const text = (x: unknown) => (typeof x === "string" || typeof x === "number" ? String(x).trim() : "");
 export const eventsFrom = (answer: unknown): SocietyEvent[] => {
   if (!Array.isArray(answer)) throw new Refusal(502, "NOT_UNDERSTOOD");
   return answer
     .map((x) => ({
-      id: Number(x?.id),
-      title: String(x?.title ?? ""),
+      id: Number(text(x?.id)),
+      title: text(x?.title),
       from: day(x?.startDate),
       to: day(x?.endDate) || day(x?.startDate),
-      kind: (x?.type in EVENT_NAMES ? x.type : "OTHER") as EventKind,
-      message: String(x?.message ?? "").trim(),
-      note: String(x?.internalNote ?? "").trim(),
+      kind: (Object.hasOwn(EVENT_NAMES, text(x?.type)) ? x.type : "OTHER") as EventKind,
+      message: text(x?.message),
+      note: text(x?.internalNote),
     }))
     .filter((x) => x.id && x.title && x.from)
     .sort((a, b) => a.from.localeCompare(b.from) || a.id - b.id);

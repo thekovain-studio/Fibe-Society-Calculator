@@ -1,4 +1,4 @@
-import { VERSION } from "../about";
+import { older, VERSION } from "../about";
 
 /**
  * How the app talks to the society's server. Always encrypted: the phone itself
@@ -82,12 +82,6 @@ export interface Found extends Server {
   /** This app is too old for the server. */
   tooOld: boolean;
 }
-
-const older = (mine: string, least: string) => {
-  const [a, b] = [mine, least].map((v) => v.split(".").map(Number));
-  for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0);
-  return false;
-};
 
 /** Asks one address whether it is the society's server. */
 export const hello = async (base: string, patience?: number, signal?: AbortSignal): Promise<Found> => {

@@ -20,7 +20,7 @@ import { eraseFromServer } from "./server/useServer";
 import { clearShared } from "./share";
 import { pinProblem } from "./screens/SettingsScreen";
 import { Button, Card, TextButton } from "./ui/controls";
-import { Dots } from "./ui/Dots";
+import { Dots, wakeDots } from "./ui/Dots";
 import { Opening } from "./ui/Opening";
 import { PinPad } from "./ui/PinPad";
 import { T } from "./ui/Text";
@@ -59,7 +59,7 @@ export default function App() {
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <ThemeContext.Provider value={c}>
         <StatusBar style={theme === "dark" && !opening ? "light" : "dark"} />
-        <View style={{ flex: 1, backgroundColor: c.page }}>
+        <View onTouchStart={wakeDots} style={{ flex: 1, backgroundColor: c.page }}>
           <View style={{ flex: 1, width: "100%", maxWidth: 480, alignSelf: "center" }}>
             <Dots />
             {!drawn ? null : locked ? (

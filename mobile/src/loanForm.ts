@@ -1,6 +1,6 @@
 import "./storage";
 import { t } from "./i18n";
-import type { CurrentMonthMode, RoundingMode } from "./loanEngine";
+import { MOST, type CurrentMonthMode, type RoundingMode } from "./loanEngine";
 
 /** The closing amount the desktop gives for a loan on `date`, and what it is made of. */
 export interface ServerClosing {
@@ -92,10 +92,13 @@ export const emptyForm = (): LoanForm => ({
   paidOverrides: {},
 });
 
-const isAmount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const isAmount = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= MOST;
+/** A day or a month that the calendar can have. */
+export const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const isText = (v: unknown): v is string => typeof v === "string";
 const isClosing = (x: ServerClosing) =>
-  !!x && /^\d{4}-\d{2}-\d{2}$/.test(x.date) && [x.amount, x.interestDue, x.penaltyDue, x.monthsLeft, x.monthlyInterest].every(isAmount);
+  !!x && DATE.test(x.date) && [x.amount, x.interestDue, x.penaltyDue, x.monthsLeft, x.monthlyInterest].every(isAmount);
 
 /** Reads a stored loan. Fields added since it was stored get their usual value. */
 const readForm = (v: unknown): LoanForm | null => {
@@ -118,9 +121,9 @@ const readForm = (v: unknown): LoanForm | null => {
     (f.slot === 1 || f.slot === 2) &&
     ["NEAREST", "FLOOR", "CEIL"].includes(f.roundingMode) &&
     ["AUTO", "TIER_0", "TIER_1", "EXCLUDE"].includes(f.currentMonthMode) &&
-    /^\d{4}-\d{2}-\d{2}$/.test(f.asOfDate) &&
+    DATE.test(f.asOfDate) &&
     Array.isArray(f.unpaidMonths) &&
-    f.unpaidMonths.every((m) => /^\d{4}-\d{2}$/.test(String(m))) &&
+    f.unpaidMonths.every((m) => MONTH.test(String(m))) &&
     !!f.paidOverrides &&
     typeof f.paidOverrides === "object" &&
     Object.values(f.paidOverrides).every(isAmount) &&

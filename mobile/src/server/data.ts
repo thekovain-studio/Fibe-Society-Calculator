@@ -1,4 +1,5 @@
 import { usualRules, type LoanRules, type LoanType, type Rules } from "../calc/rules";
+import { MOST } from "../loanEngine";
 import type { LoanForm, ServerClosing } from "../loanForm";
 import { Refusal } from "./link";
 import { read, type Look } from "./session";
@@ -10,7 +11,7 @@ const text = (x: unknown) => (typeof x === "string" || typeof x === "number" ? S
 /** The database writes some amounts as text. Anything that is not an amount is null, never zero. */
 const amount = (x: unknown): number | null => {
   const n = typeof x === "number" ? x : typeof x === "string" && x.trim() ? Number(x) : NaN;
-  return Number.isFinite(n) && n >= 0 ? n : null;
+  return n >= 0 && n <= MOST ? n : null;
 };
 
 /* ---------- Rates ---------- */

@@ -56,6 +56,7 @@ beforeEach(async () => {
   jest.useFakeTimers({ now: new Date(2026, 10, 13, 10), doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
   localStorage.clear();
   localStorage.setItem("fibe-tour", "seen");
+  localStorage.setItem("fibe-news", "999");
   for (const key of ["fibe-lock", "fibe-opened", "fibe-server", "fibe-phone", "fibe-session", "fibe-finger"]) await SecureStore.deleteItemAsync(key);
   server = practice();
   asked = [];
@@ -198,6 +199,18 @@ describe("one member", () => {
     await wait(100);
     await pick("1004");
     expect(screen.getByTestId("score")).toHaveTextContent("8.4");
+  });
+  it("shows only the first 50 of very many names, and says so", async () => {
+    await signIn();
+    const real = globalThis.fetch;
+    const many = Array.from({ length: 2000 }, (_, i) => ({ memberNo: String(5000 + i), name: `Example ${i}` }));
+    globalThis.fetch = (async (input: string, init: RequestInit) =>
+      String(input).includes("members?q=") ? { ok: true, status: 200, json: async () => ({ success: true, data: many }) } : real(input, init)) as typeof fetch;
+    await tab("Members");
+    await type("Find a member", "Example");
+    await wait(500);
+    expect(screen.getAllByRole("button", { name: /^Example \d+, \d+$/ })).toHaveLength(50);
+    screen.getByText("Only the first 50 members are shown. Type more of the name or number");
   });
   it("says whether an amount is possible, and what is short", async () => {
     await signIn();

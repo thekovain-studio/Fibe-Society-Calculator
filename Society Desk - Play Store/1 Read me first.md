@@ -32,3 +32,12 @@ Everything for the store page is in this folder. Nothing has been uploaded.
 6. Finish the main application's pages (ES-1267 to ES-1270 and ES-1273 to ES-1278). Until then those screens say that the server does not have this yet.
 7. Try it on real phones, compare amounts with the desktop, and let a Hindi speaker read the Hindi texts.
 8. Check the name once more in Play Console and in the trademark register. A web search found no app called Society Desk, but that is not a legal check.
+
+## Every time you send an update
+
+1. Raise the version in `mobile/src/about.ts`, `mobile/app.json` (`version` and `versionCode`) and `mobile/package.json`.
+2. Write what is new, better, fixed and not changed in `mobile/src/news.ts`, in English, with the Hindi in `mobile/src/hindi.ts`. The app shows this once after the update. A test fails if a version has no note.
+3. Paste the same points into "Release notes" in Play Console (at most 500 characters for each language).
+4. Always use the same app ID and the same signing key. Staff then stay signed in, and their phone approval, PIN and saved loans stay.
+
+**Once only:** the test APK has a test signature, so the Play Store version cannot be installed over it. Testers must make a backup of their saved loans, remove the test app, install from the Play Store, and be approved and signed in one more time. After that, updates keep everything.

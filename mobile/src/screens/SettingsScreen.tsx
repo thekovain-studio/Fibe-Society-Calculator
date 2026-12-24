@@ -133,7 +133,8 @@ export const SettingsScreen = ({
             </T>
           ))}
         </Card>
-        <View style={{ flexDirection: "row" }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          <Button label={t("What's new")} onPress={() => go("news")} />
           <Button label={t("Privacy policy")} onPress={onPrivacy} />
         </View>
       </Section>

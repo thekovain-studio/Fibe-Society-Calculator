@@ -3,6 +3,7 @@ import * as Network from "expo-network";
 import * as SecureStore from "expo-secure-store";
 import { readFileSync } from "node:fs";
 import { AppState } from "react-native";
+import { VERSION } from "../src/about";
 import App from "../src/App";
 import { usualRules } from "../src/calc/rules";
 import { compare, evaluate } from "../src/closing";
@@ -77,6 +78,7 @@ beforeEach(async () => {
   jest.useFakeTimers({ now: new Date(2026, 10, 13, 10), doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
   localStorage.clear();
   localStorage.setItem("fibe-tour", "seen");
+  localStorage.setItem("fibe-news", "999");
   for (const key of ["fibe-lock", "fibe-server", "fibe-phone", "fibe-session", "fibe-finger", "fibe-finger-key", "fibe-opened"]) await SecureStore.deleteItemAsync(key);
   setLang("en");
   setFeel(false);
@@ -820,7 +822,7 @@ describe("reporting a problem", () => {
     await press("Send the report");
     await wait(50);
     expect(screen.getByTestId("ticket")).toHaveTextContent("SQ-00001");
-    expect(server.reports()[0]).toMatchObject({ queryType: "BUG", priority: "HIGH", module: "Unpaid months", subject: "Penalty looks wrong", appVersion: "1.0" });
+    expect(server.reports()[0]).toMatchObject({ queryType: "BUG", priority: "HIGH", module: "Unpaid months", subject: "Penalty looks wrong", appVersion: VERSION });
     expect(server.reports()[0].screenshot).toBeTruthy();
     const sent = requests.find((x) => x.url.endsWith("staff-app/reports"))!;
     // The form names its own border; a type set by hand would make it unreadable.

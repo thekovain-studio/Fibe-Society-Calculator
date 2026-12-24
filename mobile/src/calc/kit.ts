@@ -1,8 +1,8 @@
 /* What a calculator is made of. One screen draws them all. */
 import type { Evaluation } from "../closing";
 import { longDate, monthYear, t } from "../i18n";
-import { money, monthIndex } from "../loanEngine";
-import { today, type LoanForm } from "../loanForm";
+import { money, monthIndex, MOST } from "../loanEngine";
+import { DATE, today, type LoanForm } from "../loanForm";
 import type { IconName } from "../ui/Icon";
 import type { Colors } from "../ui/theme";
 import type { Rules } from "./rules";
@@ -147,10 +147,9 @@ export const fieldText = (field: Field, value: unknown): string | null => {
 
 export type Typed = Partial<Record<CalcId, Record<string, unknown>>>;
 const KEY = "fibe-calcs";
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const sameKind = (usual: unknown, value: unknown): boolean => {
-  if (typeof usual === "number") return typeof value === "number" && Number.isFinite(value) && value >= 0;
+  if (typeof usual === "number") return typeof value === "number" && value >= 0 && value <= MOST;
   if (typeof usual === "string") return typeof value === "string" && DATE.test(usual) === DATE.test(value);
   return false;
 };

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { Animated, Dimensions, Easing, Platform, useWindowDimensions, View } from "react-native";
+import { Animated, AppState, Dimensions, Platform, useWindowDimensions, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { NATIVE, useStill } from "./motion";
 import { useColors } from "./theme";
@@ -12,6 +12,17 @@ const BEND = 44;
 const SCATTER = 80;
 /** Seconds to travel down the screen and back up. */
 const SECONDS = 26;
+/**
+ * Every step makes the phone draw the whole screen again, with all its soft shadows.
+ * The wave is so slow that ten steps a second look the same as sixty.
+ */
+const STEP_MS = 100;
+/** The wave rests when nobody has touched the app for this long, to spare the battery. */
+export const REST_MS = 20_000;
+
+let wake: (() => void) | null = null;
+/** Told about every touch, so that the wave goes on from where it stopped. */
+export const wakeDots = () => wake?.();
 
 /** The same "random" number for the same dot every time. */
 const noise = (x: number, y: number) => {
@@ -62,6 +73,7 @@ export const Dots = () => {
   const height = Math.round(Platform.OS === "web" ? window.height : Math.max(window.height, Dimensions.get("screen").height));
   const bands = useMemo(() => dotBands(width, height), [width, height]);
   const time = useRef(new Animated.Value(0)).current;
+  const at = useRef(0);
   // Made once for each size: new links to `time` on every redraw would stop the animation.
   const layers = useMemo(
     () =>
@@ -76,18 +88,29 @@ export const Dots = () => {
 
   useEffect(() => {
     if (still) return;
-    time.setValue(0);
-    const loop = Animated.loop(
-      Animated.timing(time, {
-        toValue: 1,
-        duration: SECONDS * 1000,
-        easing: Easing.linear,
-        useNativeDriver: NATIVE,
-        isInteraction: false,
-      })
-    );
-    loop.start();
-    return () => loop.stop();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let touched = 0;
+    const rest = () => {
+      clearInterval(timer);
+      timer = undefined;
+    };
+    const step = () => {
+      if (Date.now() - touched > REST_MS) return rest();
+      at.current = (at.current + STEP_MS / 1000 / SECONDS) % 1;
+      Animated.timing(time, { toValue: at.current, duration: 0, useNativeDriver: NATIVE, isInteraction: false }).start();
+    };
+    const go = () => {
+      touched = Date.now();
+      timer ??= setInterval(step, STEP_MS);
+    };
+    go();
+    wake = go;
+    const back = AppState.addEventListener("change", (state) => state === "active" && go());
+    return () => {
+      rest();
+      wake = null;
+      back.remove();
+    };
   }, [still, time, layers]);
 
   return (

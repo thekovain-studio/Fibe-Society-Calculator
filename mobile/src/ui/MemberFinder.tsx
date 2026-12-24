@@ -127,12 +127,21 @@ const Choice = ({ label, title, note, chosen, children, onPress }: { label: stri
   );
 };
 
+/** A short search can find thousands of members, and drawing them all stops the phone for a moment. */
+export const FIRST_NAMES = 50;
 export const FoundNames = ({ names, onOpen }: { names: MemberName[]; onOpen: (member: MemberName) => void }) => (
-  <Card style={{ padding: 4 }}>
-    {names.map((x) => (
-      <Choice key={x.memberNo} label={`${x.name}, ${x.memberNo}`} title={x.name} note={`${t("Member")} ${x.memberNo}`} onPress={() => onOpen(x)} />
-    ))}
-  </Card>
+  <>
+    <Card style={{ padding: 4 }}>
+      {names.slice(0, FIRST_NAMES).map((x) => (
+        <Choice key={x.memberNo} label={`${x.name}, ${x.memberNo}`} title={x.name} note={`${t("Member")} ${x.memberNo}`} onPress={() => onOpen(x)} />
+      ))}
+    </Card>
+    {names.length > FIRST_NAMES && (
+      <T size={12} color="muted" center>
+        {t("Only the first {n} members are shown. Type more of the name or number", { n: FIRST_NAMES })}
+      </T>
+    )}
+  </>
 );
 
 /**

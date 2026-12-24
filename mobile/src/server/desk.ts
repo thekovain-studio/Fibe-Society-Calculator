@@ -1,4 +1,5 @@
 import type { LoanType } from "../calc/rules";
+import { MOST } from "../loanEngine";
 import { asLocalDate } from "../loanForm";
 import { COMING, eventsFrom, isOn, type SocietyEvent } from "./calendar";
 import { Refusal } from "./link";
@@ -21,7 +22,7 @@ const day = (x: unknown) => {
 /** A balance can be below zero. Anything that is not a number is null, never zero. */
 const sum = (x: unknown): number | null => {
   const n = typeof x === "number" ? x : typeof x === "string" && x.trim() ? Number(x) : NaN;
-  return Number.isFinite(n) ? n : null;
+  return Math.abs(n) <= MOST ? n : null;
 };
 /** An answer without this figure would mislead, so the whole answer is refused. */
 const need = (x: unknown) => {

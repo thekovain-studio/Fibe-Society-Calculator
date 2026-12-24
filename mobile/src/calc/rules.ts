@@ -1,5 +1,5 @@
 import "../storage";
-import type { RoundingMode } from "../loanEngine";
+import { MOST, type RoundingMode } from "../loanEngine";
 
 /** Regular, Emergency, and Loan against RD. */
 export type LoanType = "RLN" | "ALN" | "ELN";
@@ -61,7 +61,7 @@ const merge = <V>(usual: V, stored: unknown): V => {
     const from = stored && typeof stored === "object" ? (stored as Record<string, unknown>) : {};
     return Object.fromEntries(Object.entries(usual).map(([k, v]) => [k, merge(v, from[k])])) as V;
   }
-  if (typeof usual === "number") return typeof stored === "number" && Number.isFinite(stored) && stored >= 0 ? (stored as V) : usual;
+  if (typeof usual === "number") return typeof stored === "number" && stored >= 0 && stored <= MOST ? (stored as V) : usual;
   const words = ["NEAREST", "FLOOR", "CEIL"].includes(String(usual)) ? ["NEAREST", "FLOOR", "CEIL"] : ["DEDUCT", "BLOCK", "IGNORE"];
   return words.includes(String(stored)) ? (stored as V) : usual;
 };

@@ -42,9 +42,11 @@ import { Initials } from "./ui/Initials";
 import { Flow } from "./ui/Flow";
 import { Icon, type IconName } from "./ui/Icon";
 import { Appear, Fresh, useBead } from "./ui/motion";
+import { NewsScreen, NewsSheet } from "./ui/News";
 import { Money, T } from "./ui/Text";
 import { Spot, Tour } from "./ui/Tour";
 import { useColors, type ThemeName } from "./ui/theme";
+import { rememberNews, unreadNews } from "./news";
 import { tourSeen } from "./tour";
 import { useLoan } from "./useLoan";
 
@@ -54,7 +56,7 @@ type Part = "closure" | "loan" | "months" | "charts" | "statement";
 export type Screen =
   | Tab
   | Part
-  | "saved" | "settings" | "privacy" | "rates" | "server" | "profile" | "calendar" | "report"
+  | "saved" | "settings" | "privacy" | "rates" | "server" | "profile" | "calendar" | "report" | "news"
   | "canBorrow" | "score" | "ledger" | "notices" | "retiring" | "cover" | "figures"
   | CalcId;
 
@@ -109,6 +111,7 @@ const TITLES: Record<Exclude<Screen, CalcId>, string> = {
   profile: "My profile",
   calendar: "Society calendar",
   report: "Report a problem",
+  news: "What's new",
   canBorrow: "Loan eligibility",
   score: "Saakh score",
   ledger: "Member statement",
@@ -207,6 +210,12 @@ export default function LoanApp({
   const scrolled = useRef(0);
   // Offered once, and only to someone who has nothing in the app yet.
   const [touring, setTouring] = useState(() => loan.untouched && !loan.saved.length && !tourSeen());
+  const [news, setNews] = useState(unreadNews);
+  useEffect(() => {
+    // A new user has nothing to catch up on.
+    if (!news.length) rememberNews();
+  }, [news]);
+  const covered = touring || news.length > 0;
   const typing = useKeyboard();
   const [lang, setLangState] = useState<Lang>(getLang);
   const [copied, setCopied] = useState(false);
@@ -357,7 +366,7 @@ export default function LoanApp({
 
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-      <View aria-hidden={touring} style={{ flex: 1 }}>
+      <View aria-hidden={covered} style={{ flex: 1 }}>
         <Flow id={screen} order={order}>
         <ScrollView
           ref={(view) => {
@@ -470,6 +479,7 @@ export default function LoanApp({
           {screen === "calendar" && <CalendarScreen server={server} onSignIn={() => go("server")} />}
           {screen === "report" && <ReportScreen server={server} onSignIn={() => go("server")} />}
           {screen === "privacy" && <PrivacyScreen />}
+          {screen === "news" && <NewsScreen />}
           {screen === "calcs" && <CalcsScreen go={go} />}
           {screen === "rates" && (
             <RatesScreen
@@ -489,6 +499,7 @@ export default function LoanApp({
           )}
         </ScrollView>
         </Flow>
+        {insets.top > 0 && <Fade top={insets.top + 8} />}
 
         <View
           pointerEvents="box-none"
@@ -581,6 +592,7 @@ export default function LoanApp({
           )}
         </View>
       </View>
+      {!touring && news.length > 0 && <NewsSheet releases={news} close={closeTour} onEnd={() => setNews([])} />}
       {touring && (
         <Tour
           screen={screen}
@@ -671,18 +683,18 @@ const Strip = ({ screen, go }: { screen: Part; go: (screen: Screen) => void }) =
   );
 };
 
-/** Lets the page fade out behind the floating controls. */
-const Fade = () => {
+/** Lets the page fade out behind the floating controls, or with `top` behind the phone's clock. */
+const Fade = ({ top }: { top?: number }) => {
   const c = useColors();
   return (
-    <Svg style={{ position: "absolute", inset: 0 }} width="100%" height="100%" pointerEvents="none" aria-hidden>
+    <Svg style={top ? { position: "absolute", top: 0, left: 0 } : { position: "absolute", inset: 0 }} width="100%" height={top ?? "100%"} pointerEvents="none" aria-hidden>
       <Defs>
-        <LinearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+        <LinearGradient id={top ? "fadeTop" : "fade"} x1="0" y1={top ? "1" : "0"} x2="0" y2={top ? "0" : "1"}>
           <Stop offset="0" stopColor={c.page} stopOpacity="0" />
-          <Stop offset="0.6" stopColor={c.page} stopOpacity="1" />
+          <Stop offset={top ? "0.35" : "0.6"} stopColor={c.page} stopOpacity="1" />
         </LinearGradient>
       </Defs>
-      <Rect width="100%" height="100%" fill="url(#fade)" />
+      <Rect width="100%" height="100%" fill={top ? "url(#fadeTop)" : "url(#fade)"} />
     </Svg>
   );
 };

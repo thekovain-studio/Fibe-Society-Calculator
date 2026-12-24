@@ -21,6 +21,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: new Date(2026, 10, 13, 10), doNotFake: ["queueMicrotask", "nextTick", "setImmediate"] });
   localStorage.clear();
   localStorage.setItem("fibe-tour", "seen");
+  localStorage.setItem("fibe-news", "999");
   setLang("en");
   untranslated.clear();
   jest.clearAllMocks();
